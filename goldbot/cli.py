@@ -159,6 +159,8 @@ def cmd_agent(args) -> None:
         agent.tourner()
         return
     agent.bras.connecter()
+    if args.quoi != "une-fois":
+        agent.bras.actualiser()
     if args.quoi == "scan":
         for s, f in balayer(agent.bras).items():
             print(f"{s:8} {f['prix']:>12.6g}  tendance {f['tendance']:+d}  force {f['adx_h4']:3.0f}  rsi {f['rsi_h4']:3.0f}  5 j {f['var_5j']:+6.2f} %")

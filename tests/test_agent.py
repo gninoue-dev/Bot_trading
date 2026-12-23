@@ -27,7 +27,7 @@ class Marche:
         if intervalle == "5m":
             df = pd.DataFrame(self.fines.get(s, []), columns=["open", "high", "low", "close"], dtype=float)
             df.index = [now + pd.Timedelta(minutes=5 * i) for i in range(len(df))]
-            return df, 0, now
+            return df, self.prix[s], now
         idx = pd.date_range(end=now.floor("h"), periods=1500, freq="1h")
         c = BASE[s] * (1 + 0.004 * np.sin(np.arange(1500) / 20))
         df = pd.DataFrame({"open": c, "high": c * 1.001, "low": c * .999, "close": c, "volume": 0.0}, index=idx)
@@ -53,7 +53,7 @@ def monde(tmp_path):
         r = Reglages(**k)
         b = Simulation(tmp_path, 1000.0, list(BASE), m)
         a = Agent(r, b, IA(*actions), tmp_path)
-        b.connecter()
+        b.actualiser()
         return a, b, m
     return creer
 

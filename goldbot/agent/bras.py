@@ -48,13 +48,19 @@ class Simulation:
             "solde": capital, "suivant": 1, "positions": [], "clos": []}
         self.donnees: dict = {}
 
-    def connecter(self) -> None:
-        self.actualiser()
+    def connecter(self) -> None: ...
 
     def deconnecter(self) -> None: ...
 
-    def actualiser(self) -> None:
-        self.donnees = en_parallele(lambda s: self.source(s, "60m", "3mo"), self.choix)
+    def actualiser(self, historique: bool = False) -> None:
+        """Prix du moment. L'historique, plus lourd, n'est repris que pour une analyse."""
+        if historique or not self.donnees:
+            self.donnees = en_parallele(lambda s: self.source(s, "60m", "3mo"), self.choix)
+        else:
+            prix = en_parallele(lambda s: self.source(s, "5m", "1d")[1:], list(self.donnees))
+            if not prix:
+                raise ConnectionError("Prix indisponibles : vérifie la connexion internet")
+            self.donnees.update({s: (self.donnees[s][0], *p) for s, p in prix.items()})
         if len(self.donnees) < len(self.choix) / 2:
             raise ConnectionError("Prix indisponibles : vérifie la connexion internet")
         self._stops()
@@ -204,7 +210,7 @@ class MetaTrader:
     def deconnecter(self) -> None:
         self.mt5.shutdown()
 
-    def actualiser(self) -> None:
+    def actualiser(self, historique: bool = False) -> None:
         self.ticks = {n: t for n in self.brokers if (t := self.mt5.symbol_info_tick(n)) and t.time and t.bid > 0}
         if not self.ticks:
             raise ConnectionError("MT5 ne donne aucun prix")

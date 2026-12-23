@@ -103,7 +103,7 @@ class Agent:
         return ""
 
     def cycle(self) -> str:
-        self.bras.actualiser()
+        self.bras.actualiser(historique=True)
         if bloque := self.freins():
             self._noter(capital=self.bras.capital(), blocage=bloque)
             ecrire(self)
