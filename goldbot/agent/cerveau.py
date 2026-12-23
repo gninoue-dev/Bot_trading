@@ -85,6 +85,7 @@ class Cerveau:
             raise FileNotFoundError(f"« {self.commande[0]} » n'est pas installé sur ce PC")
         # Pas de clé API : l'outil utilise le compte avec lequel tu es connecté
         env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and k != "CLAUDECODE"}
+        env["PYTHONUTF8"] = "1"   # Windows : une IA écrite en Python doit répondre avec les bons accents
         with tempfile.TemporaryDirectory() as vide:   # dossier vide : l'IA ne voit aucun fichier du projet
             p = self.processus = subprocess.Popen([exe, *self._arguments(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                   stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=vide, env=env)

@@ -8,3 +8,4 @@ reports/
 logs/
 state/
 config/config.toml
+config/agent.toml
