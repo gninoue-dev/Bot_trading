@@ -5,12 +5,12 @@ const TAU = Math.PI * 2, GAIN = "#2ee6a0", PERTE = "#ff5470", BLEU = "#5b8cff";
 const ETAPES = [["Prix", "#4fd0ff", "balayage"], ["Tendance", "#5b8cff", "balayage"], ["Tortues", "#ffb84d", "balayage"], ["RSI-2", "#c77bff", "balayage"], ["Moyenne 200 j", "#38d6c4", "balayage"],
   ["Plan", "#ffe066", "réflexion"], ["Santé", "#ff7ab8", "réflexion"], ["Risque", "#ff5470", "ordres"], ["Stop", "#ff8f4d", "ordres"], ["Ordre", "#2ee6a0", "ordres"]];
 const PIECES = [["XAUUSD", "Or", "#f5c04a"], ["USD", "$", "#7fc48d"], ["BTCUSD", "₿", "#f7933a"], ["EUR", "€", "#6d8dff"], ["US500", "500", "#e0567a"], ["GBP", "£", "#b58cff"], ["ETHUSD", "Ξ", "#93a4ff"], ["JPY", "¥", "#ff8080"],
-  ["XAGUSD", "Ag", "#c5d0de"], ["CHF", "Fr", "#ff6b6b"], ["SOLUSD", "◎", "#a978ff"], ["CAD", "C$", "#ff9d7a"], ["NAS100", "100", "#3fbde8"], ["AUD", "A$", "#7ed957"], ["XRPUSD", "XRP", "#9fb4c8"], ["NZD", "N$", "#4fd0b8"]];
+  ["XAGUSD", "Ag", "#c5d0de"], ["CHF", "Fr", "#ff6b6b"], ["SOLUSD", "◎", "#a978ff"], ["CAD", "C$", "#ff9d7a"], ["NAS100", "100", "#3fbde8"], ["AUD", "A$", "#7ed957"], ["XRPUSD", "XRP", "#9fb4c8"], ["US30", "30", "#e8c35a"], ["NZD", "N$", "#4fd0b8"]];
 const calme = matchMedia("(prefers-reduced-motion: reduce)");
 
 export function base(s) {   // nom du courtier -> pièce
   const u = s.toUpperCase();
-  for (const [m, p] of [[/^(XAU|GOLD)/, "XAUUSD"], [/^(XAG|SILVER)/, "XAGUSD"], [/500|^SPX/, "US500"], [/NAS|USTEC|US100|NDX/, "NAS100"]]) if (m.test(u)) return p;
+  for (const [m, p] of [[/^(XAU|GOLD)/, "XAUUSD"], [/^(XAG|SILVER)/, "XAGUSD"], [/500|^SPX/, "US500"], [/NAS|USTEC|US100|NDX/, "NAS100"], [/^(US30|DJ30|WS30)/, "US30"]]) if (m.test(u)) return p;
   return PIECES.find(p => p[0].length === 6 && u.startsWith(p[0]))?.[0] ?? s;
 }
 

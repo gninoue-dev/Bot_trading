@@ -9,6 +9,7 @@ const el = (nom, texte = "", classe = "", ...enfants) => { const x = document.cr
 const argent = (v, signe) => (v ?? 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: signe ? "exceptZero" : "auto" }) + " " + (e.monnaie === "USD" ? "$" : e.monnaie ?? "");
 const ton = v => v > 0 ? "gain" : v < 0 ? "perte" : "", pc = (v, s = "") => (v > 0 ? s : "") + (v * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " %";
 const prix = v => Number(v).toLocaleString("fr-FR", { maximumSignificantDigits: 6 });
+const portee = p => p.capital_min === null || p.capital_min === undefined || p.capital_min <= e.capital;
 const dit = {};
 function liste(id, donnees, dessiner, vide) { const j = JSON.stringify(donnees); if (dit[id] === j) return; dit[id] = j; $(id).replaceChildren(...(donnees.length ? donnees.map(dessiner) : vide ? [el("p", vide, "vide")] : [])); }
 function avis(texte, ok = true) { const p = el("p", texte.length > 220 ? texte.slice(0, 220) + "…" : texte, ok ? "" : "non"); $("avis").append(p); setTimeout(() => p.remove(), ok ? 4500 : 10000); }
@@ -87,7 +88,7 @@ function dessiner(n) {
   if (clos !== undefined && e.nb_clos > clos) { const s = $("salle"), c = ton(e.clos.at(-1).gain); s.classList.add(c || "gain"); setTimeout(() => s.classList.remove("gain", "perte"), 3000); }
   if (montre === null || Math.abs(e.capital - (dit.capital ?? 0)) > .004) { dit.capital = e.capital; capital(e.capital); }
   $("jour").replaceChildren(el("span", argent(e.jour, true), ton(e.jour)), ` aujourd'hui, ${e.courtier.type === "simulation" ? "compte fictif" : "compte " + e.courtier.type + " " + e.courtier.numero}`);
-  liste("chiffres", [["Gains", argent(e.gains), "gain"], ["Pertes", argent(e.pertes), "perte"], ["Trades gagnés", e.nb_clos ? `${e.nb_gagnes} sur ${e.nb_clos}` : "0", ""], ["Santé du plan", e.sante === null || e.sante === undefined ? "après 20 trades" : e.sante.toLocaleString("fr-FR") + (e.sante < 1 ? ", risque réduit" : ""), e.sante < 1 && e.sante !== null ? "perte" : ""]],
+  liste("chiffres", [["Gains", argent(e.gains), "gain"], ["Pertes", argent(e.pertes), "perte"], ["Trades gagnés", e.nb_clos ? `${e.nb_gagnes} sur ${e.nb_clos}` : "0", ""], ["Actifs à ta portée", `${Object.values(e.plan).filter(portee).length} sur ${Object.keys(e.plan).length}`, ""], ["Santé du plan", e.sante === null || e.sante === undefined ? "après 20 trades" : e.sante.toLocaleString("fr-FR") + (e.sante < 1 ? ", risque réduit" : ""), e.sante < 1 && e.sante !== null ? "perte" : ""]],
     ([a, b, c]) => el("div", "", "", el("dt", a), el("dd", b, c)));
   liste("positions", e.positions, p => { const b = el("button", "Fermer"); b.onclick = () => confirmer(b, "Confirmer ?", () => commande("fermer", { id: p.id }));
     return el("div", "", "position" + (p.profit < 0 ? " moins" : ""), el("div", "", "", el("strong", `${p.sens > 0 ? "Achat" : "Vente"} ${p.symbole}`), el("strong", argent(p.profit, true), ton(p.profit))), el("div", "", "", el("small", `Stop ${prix(p.stop)}`), b)); }, "Aucune position. J'attends un signal du plan.");
@@ -97,8 +98,13 @@ function dessiner(n) {
   liste("journal", l, ([d, x, c]) => el("li", "", "", el("time", new Date(d).toDateString() === new Date().toDateString() ? new Date(d).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : new Date(d).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })), el("span", x, c)), "Les ordres apparaîtront ici.");
   const noms = Object.keys(e.actifs).sort((a, b) => (b in e.plan) - (a in e.plan) || a.localeCompare(b)); if (document.activeElement !== $("choix")) { liste("choix", noms, s => { const o = el("option", s); o.value = s; return o; }); if (affiche) $("choix").value = affiche; }
   if (!manuel || !(affiche in e.actifs)) montrer(e.positions[0]?.symbole ?? e.signaux[0] ?? Object.entries(e.plan).sort((a, b) => b[1].pret - a[1].pret)[0]?.[0] ?? noms[0]);
-  const q = e.plan[affiche]; if (affiche) $("gTitre").textContent = `${affiche} ${prix(e.actifs[affiche]?.prix ?? 0)}` + (q ? `, ${q.strategie}${e.signaux.includes(affiche) ? " : signal" : ""}` : ", surveillé, non tradé");
-  charger(); const t = e.epreuve?.apres; $("epreuve").textContent = t ? `Plan testé sur 2020-2026 : ${pc(t.annuel, "+")} par an, pire baisse ${pc(t.baisse)}, ${pc(t.reussite)} de trades gagnants, à ${pc(e.epreuve.risque)} de risque. Le passé ne garantit rien.` : "";
+  const q = e.plan[affiche]; if (affiche) $("gTitre").textContent = `${affiche} ${prix(e.actifs[affiche]?.prix ?? 0)}` + (q ? `, ${q.strategie}${e.signaux.includes(affiche) ? " : signal" : ""}${portee(q) ? "" : `, demande environ ${argent(Math.ceil(q.capital_min / 10) * 10).replace(",00", "")}`}` : ", surveillé, non tradé");
+  charger(); const loin = Object.values(e.plan).filter(p => !portee(p)).length, type = e.compte_cent ? "cent" : "standard", depart = e.depart ?? e.capital;
+  $("depart").hidden = e.mode !== "simulation"; if (document.activeElement !== $("montant") && dit.depart !== e.depart) { dit.depart = e.depart; $("montant").value = e.depart; }
+  // Le test fait avec le capital le plus proche de celui de l'utilisateur
+  const cle = Object.keys(e.epreuve ?? {}).filter(k => k.startsWith(type + " ")).sort((a, b) => Math.abs(Math.log(a.split(" ")[1] / depart)) - Math.abs(Math.log(b.split(" ")[1] / depart)))[0], t = e.epreuve?.[cle];
+  $("epreuve").textContent = e.mode === "mt5" && loin > Object.keys(e.plan).length / 2 ? "Ton capital est trop petit pour la plupart des actifs du plan sur ce compte. Un compte « cent » les rend accessibles."
+    : t?.trades ? `Test depuis 2020 avec ${cle.split(" ")[1]} $ (compte ${type}) : ${pc(t.annuel, "+")} par an, pire baisse ${pc(t.baisse)}, ${pc(t.reussite)} de trades gagnants. Le passé ne garantit rien.` : "";
 }
 
 $("marche").onclick = () => commande(e.arret ? "reprendre" : e.actif ? "pause" : "demarrer");
@@ -107,6 +113,7 @@ $("connecter").onclick = () => $("ias").showModal();
 $("toutFermer").onclick = ev => confirmer(ev.currentTarget, "Tout fermer et mettre en pause ?", () => commande("tout_fermer"));
 $("compte").onchange = ev => { commande("compte", { mode: ev.target.value }); ev.target.blur(); };
 $("choix").onchange = ev => { manuel = true; montrer(ev.target.value); ev.target.blur(); };
+$("depart").onsubmit = ev => { ev.preventDefault(); confirmer(ev.target.querySelector("button"), "Effacer et repartir ?", () => commande("capital", { montant: Number($("montant").value) })); };
 new ResizeObserver(graphe).observe($("bougies"));
 
 if (demo) { demo.brancher?.(dessiner); dessiner(demo.etat); }

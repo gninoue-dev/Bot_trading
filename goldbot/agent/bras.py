@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..broker.base import OrderResult
-from .marche import YAHOO, ecart, en_parallele, yahoo
+from .marche import LOT_MIN, YAHOO, ecart, en_parallele, yahoo
 from .plan import strategie
 
 LEVIER_MAX = 20   # valeur totale engagée / capital, en simulation
@@ -42,14 +42,22 @@ class Simulation:
     monnaie = "USD"
     rythme = 90          # secondes entre deux relevés de prix
 
-    def __init__(self, dossier: Path, capital: float, symboles: list[str] | None = None, source=yahoo):
+    def __init__(self, dossier: Path, capital: float, symboles: list[str] | None = None, source=yahoo, lots: float = 1.0):
+        self.lots = {s: v * lots for s, v in LOT_MIN.items() if lots}   # lots minimums : 1 standard, 0,01 compte cent, 0 sans limite
         self.chemin = dossier / "compte.json"
         self.source = source
         self.choix = [s for s in (symboles or YAHOO) if s in YAHOO]
         self.etat = json.loads(self.chemin.read_text()) if self.chemin.exists() else {
-            "solde": capital, "suivant": 1, "positions": [], "clos": []}
+            "solde": capital, "depart": capital, "suivant": 1, "positions": [], "clos": []}
         self.donnees: dict = {}
         self.quotidien: dict = {}
+
+    def recommencer(self, capital: float) -> None:
+        """Nouveau compte fictif. L'ancien est gardé à côté, avec la date."""
+        if self.chemin.exists():
+            self.chemin.rename(self.chemin.with_name(f"compte_{maintenant():%Y%m%d_%H%M%S}.json"))
+        self.etat = {"solde": capital, "depart": capital, "suivant": 1, "positions": [], "clos": []}
+        self._sauver()
 
     def connecter(self) -> None: ...
 
@@ -143,7 +151,13 @@ class Simulation:
         prix = self.prix(s)[1]
         engage = sum(p.volume * p.entree * self._en_dollars(p.symbole) for p in self.positions())
         libre = max(0.0, self.capital() * LEVIER_MAX - engage)
-        return min(montant / (distance * taux), libre / (prix * taux))
+        v = min(montant / (distance * taux), libre / (prix * taux))
+        lot = self.lots.get(s)
+        return math.floor(v / lot + 1e-9) * lot if lot else v
+
+    def capital_min(self, s: str, distance: float, risque: float) -> float:
+        """Capital à partir duquel le plus petit lot respecte le risque par trade."""
+        return self.perte(s, distance, self.lots.get(s, 0)) / risque
 
     def perte(self, s: str, distance: float, volume: float) -> float:
         return distance * volume * self._en_dollars(s)
@@ -298,6 +312,9 @@ class MetaTrader:
 
     def perte(self, s: str, distance: float, volume: float) -> float:
         return self.brokers[s].spec().loss_per_lot(distance) * volume
+
+    def capital_min(self, s: str, distance: float, risque: float) -> float:
+        return self.perte(s, distance, self.brokers[s].spec().volume_min) / risque
 
     def ouvrir(self, s: str, sens: int, volume: float, stop: float, objectif: float, raison: str = "") -> OrderResult:
         d = self.brokers[s].spec().digits

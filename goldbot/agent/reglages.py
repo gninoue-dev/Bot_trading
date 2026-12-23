@@ -14,6 +14,7 @@ class Reglages:
     mode: str = "simulation"          # simulation | mt5
     compte_reel: bool = False         # à activer soi-même : sinon seul un compte démo MT5 est accepté
     capital_simulation: float = 1000.0
+    compte_cent: bool = True          # simulation avec les lots d'un compte « cent » (100 fois plus petits)
     minutes: int = 60                 # temps entre deux analyses
     ia: str = "claude"
     modele: str = ""

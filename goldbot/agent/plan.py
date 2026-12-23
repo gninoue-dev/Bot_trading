@@ -22,7 +22,7 @@ def strategie(symbole: str) -> str:
     s = symbole.upper()
     if s.startswith(("XAU", "GOLD", "XAG", "SILVER", "BTC", "ETH", "SOL", "XRP")):
         return TORTUES if s.startswith(CRYPTO) or s[3:6] in ("USD", "") or s.startswith(("GOLD", "SILVER")) else ""
-    return RSI2 if any(n in s for n in ("US500", "SPX", "SP500", "NAS100", "US100", "USTEC", "NDX")) else ""
+    return RSI2 if any(n in s for n in ("US500", "SPX", "SP500", "NAS100", "US100", "USTEC", "NDX", "US30", "DJ30", "WS30")) else ""
 
 
 def rsi2(c: pd.Series) -> pd.Series:
@@ -51,8 +51,13 @@ def lire(jours: dict[str, pd.DataFrame], ouvertes: list) -> dict:
         nom = strategie(s)
         if not nom or len(j) < JOURS_MIN:
             continue
-        x = tableau(j, nom).iloc[-1]
-        suivi[s] = {"strategie": nom, "pret": round(float(x["pret"]), 3) if x["pret"] == x["pret"] else 0.}
+        t = tableau(j, nom)
+        x = t.iloc[-1]
+        # Distance du stop au moment d'une entrée : elle fixe le capital qu'il faut pour le lot minimum
+        c = j["close"]
+        part = float(((c - t["stop"]) / c)[t["entree"]].median())          # habituelle, mesurée sur les entrées passées
+        entree = float(c.iloc[-55:].max()) if nom == TORTUES else float(c.iloc[-1])
+        suivi[s] = {"strategie": nom, "pret": round(float(x["pret"]), 3) if x["pret"] == x["pret"] else 0., "distance": entree * part if part > 0 else max(0., entree - float(x["stop"]))}
         p = prises.get(s)
         if p is None:
             if x["entree"]:

@@ -16,7 +16,7 @@ Linux : `./lancer.sh`. Windows : double-clic sur `lancer.bat`.
 
 L'IA utilise ton abonnement, **sans clé API**. Elle ne peut ouvrir que les trades du plan, et des freins codés en dur limitent les pertes.
 
-**Plan rejoué sur 2020-2026** (frais compris, 1 % de risque par trade) : +12,4 % par an, 60 % de trades gagnants, pire baisse -11,3 %. Détails, limites et stratégies rejetées : [`docs/AGENT_IA.md`](docs/AGENT_IA.md).
+**Plan rejoué sur 2020-2026** (frais compris, 1 % de risque par trade) : +12,6 % par an, 62 % de trades gagnants, pire baisse -11,2 %. **Possible dès 50 $ sur un compte cent** (50 $ -> 103 $ dans le test). Détails, limites et stratégies rejetées : [`docs/AGENT_IA.md`](docs/AGENT_IA.md).
 
 ```bash
 goldbot agent interface  # la salle de trading

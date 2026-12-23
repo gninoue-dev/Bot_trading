@@ -19,10 +19,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ..data import resample
+from ..risk import RiskGuard
 from .agent import Agent, verrouiller
 from .bras import maintenant
 from .cerveau import COMMANDES, CONNEXION, Cerveau
-from .controle import sante
+from .controle import nombre, sante
 from .marche import DEVISES, balayer
 from .tableau import journal
 
@@ -76,7 +77,7 @@ class Pilote:
         a, b = self.agent, self.agent.bras
         e = {"phase": self.phase, "actif": self.actif, "connecte": self.connecte, "avis": list(self.avis),
              "arret": a.garde.state.halted_reason if a.garde.state.halted else "", "prochaine": self.prochaine if self.actif else 0,
-             "ia": a.cerveau.nom, "ia_prete": self.ia_prete, "epreuve": self.epreuve,
+             "ia": a.cerveau.nom, "ia_prete": self.ia_prete, "epreuve": self.epreuve, "compte_cent": a.r.compte_cent, "depart": b.etat.get("depart", a.r.capital_simulation) if a.r.mode == "simulation" else None,
              "ias": [{"nom": n, "installee": bool(shutil.which(c[0])), "aide": CONNEXION[n]} for n, c in COMMANDES.items()], "mode": a.r.mode,
              "minutes": a.r.minutes, "limites": {"trade": a.r.risque_max, "total": a.r.risque_total_max, "positions": a.r.positions_max,
                                                  "jour": a.r.perte_jour_max, "baisse": a.r.baisse_max}}
@@ -94,7 +95,7 @@ class Pilote:
             e |= {"courtier": b.courtier(), "monnaie": b.monnaie, "capital": cap, "jour": cap - debut,
                   "gains": sum(c["gain"] for c in clos if c["gain"] > 0), "pertes": -sum(c["gain"] for c in clos if c["gain"] < 0),
                   "latent": sum(p.profit for p in pos), "clos": clos[-30:], "nb_clos": len(clos),
-                  "nb_gagnes": sum(c["gain"] > 0 for c in clos), "sante": sante(clos), "plan": a.plan["suivi"], "signaux": list(a.plan["entrees"]),
+                  "nb_gagnes": sum(c["gain"] > 0 for c in clos), "sante": sante(clos), "plan": {s: {**x, "capital_min": self._capital_min(s, x["distance"])} for s, x in a.plan["suivi"].items()}, "signaux": list(a.plan["entrees"]),
                   "courbe": [n["capital"] for n in notes if "capital" in n][-300:] + [cap],
                   "positions": [{"id": p.id, "symbole": p.symbole, "sens": p.sens, "entree": p.entree, "stop": p.stop, "objectif": p.objectif,
                                  "profit": p.profit, "risque": p.risque if p.risque != float("inf") else None,
@@ -105,6 +106,12 @@ class Pilote:
                   "actifs": {s: {"prix": prix[s], **{k: f[k] for k in ("tendance", "adx_h4", "var_1j", "var_5j", "interet")}}
                              for s, f in a.fiches.items()}, "forces": forces(a.fiches)}
         self.etat = e
+
+    def _capital_min(self, s: str, distance: float) -> float | None:
+        try:
+            return round(self.agent.bras.capital_min(s, distance, self.agent.r.risque_max), 2)
+        except Exception:  # noqa: BLE001 - actif retiré par le courtier
+            return None
 
     # ── commandes ─────────────────────────────────────────
     def executer(self, c: dict) -> None:
@@ -137,6 +144,19 @@ class Pilote:
             a.r = replace(a.r, ia=c["nom"], modele="", commande=[])
             a.cerveau = Cerveau(c["nom"], delai=a.r.delai_ia)
             self.verifier_ia()
+        elif quoi == "capital" and a.r.mode == "simulation":
+            c = nombre(c.get("montant"))
+            if not 10 <= c <= 1e6:
+                raise ValueError("choisis entre 10 et 1 000 000 $")
+            self.actif, a.annuler = False, True
+            a.bras.recommencer(c)
+            for f in (a.journal, a.garde.path):
+                if f.exists():
+                    f.rename(f.with_name(f"{f.stem}_{maintenant():%Y%m%d_%H%M%S}{f.suffix}"))
+            a.ordres.clear()
+            a.garde = RiskGuard(a.r.garde(), a.garde.path)
+            a.freins()
+            self.dire(f"Nouveau compte fictif de {c:g} $. L'ancien est gardé dans le dossier state.")
         elif quoi == "compte" and c.get("mode") in ("simulation", "mt5") and c["mode"] != a.r.mode:
             self._changer_compte(c["mode"])
 

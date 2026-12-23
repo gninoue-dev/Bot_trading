@@ -23,9 +23,9 @@ section { background: var(--panneau); border: 1px solid var(--trait); border-rad
 #salle { grid-column: 1 / -1; transition: border-color .3s, box-shadow .3s; }
 #salle.gain { border-color: var(--gain); box-shadow: 0 0 34px #2ee6a044; } #salle.perte { border-color: var(--perte); box-shadow: 0 0 34px #ff547044; }
 #roue { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
-#chiffres { position: absolute; left: 18px; top: 14px; display: grid; gap: 10px; pointer-events: none; }
+#chiffres { position: absolute; left: 18px; top: 14px; display: grid; grid-template-columns: auto auto; gap: 10px 22px; pointer-events: none; }
 #chiffres dt { color: var(--doux); font-size: .875rem; } #chiffres dd { font-size: 1.35rem; font-weight: 600; line-height: 1.2; }
-#pensee { position: absolute; left: 18px; bottom: 14px; width: min(290px, 24%); max-height: 45%; overflow-y: auto; font-size: .9375rem; color: #c9d3f2; }
+#pensee { position: absolute; left: 18px; bottom: 14px; width: min(290px, 24%); max-height: 52%; overflow-y: auto; font-size: .9375rem; color: #c9d3f2; }
 #positions { position: absolute; right: 14px; top: 14px; width: min(270px, 25%); max-height: calc(100% - 28px); overflow-y: auto; display: grid; gap: 8px; }
 .position { background: #11182ee6; border-left: 3px solid var(--gain); padding: 9px 12px; }
 .position.moins { border-color: var(--perte); }
@@ -42,7 +42,8 @@ section { background: var(--panneau); border: 1px solid var(--trait); border-rad
 footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 #epreuve { margin-left: auto; color: var(--doux); font-size: .875rem; max-width: 62ch; text-align: right; }
 label { color: var(--doux); }
-button, select { font: inherit; color: var(--encre); background: var(--creux); border: 1px solid var(--trait); border-radius: 4px; padding: 7px 14px; min-height: 40px; }
+#depart { display: flex; gap: 8px; align-items: center; } #montant { width: 5.5em; }
+button, select, input { font: inherit; color: var(--encre); background: var(--creux); border: 1px solid var(--trait); border-radius: 4px; padding: 7px 14px; min-height: 40px; }
 button { cursor: pointer; } button:hover { background: #1b2546; } button:disabled { opacity: .5; cursor: default; }
 .fort { background: var(--bleu); border-color: var(--bleu); color: #050a1c; font-weight: 600; } .fort:hover { background: #7ea5ff; }
 .danger { border-color: var(--perte); color: var(--perte); }
@@ -53,7 +54,7 @@ dialog::backdrop { background: #04060ecc; } dialog > p { color: var(--doux); mar
 #listeIas li { display: grid; grid-template-columns: 56px 1fr auto; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--trait); }
 #listeIas canvas { width: 56px; height: 56px; image-rendering: pixelated; } #listeIas p { font-size: .875rem; color: var(--doux); overflow-wrap: anywhere; }
 dialog form { margin-top: 14px; text-align: right; }
-#avis { position: fixed; left: 50%; bottom: 74px; transform: translateX(-50%); display: grid; gap: 8px; width: min(520px, calc(100% - 32px)); pointer-events: none; z-index: 2; }
+#avis { position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); display: grid; gap: 8px; width: min(520px, calc(100% - 32px)); pointer-events: none; z-index: 2; }
 #avis p { padding: 11px 16px; background: var(--encre); color: #0a1024; border-radius: 4px; } #avis .non { background: #ff8a9d; }
 @media (max-width: 900px) {
   body { height: auto; } header { flex-wrap: wrap; } .capital { flex-basis: 100%; text-align: left; } #capital { margin-left: 0; }

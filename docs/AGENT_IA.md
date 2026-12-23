@@ -17,7 +17,7 @@ L'IA ne trade pas au feeling. Le plan est écrit d'avance dans `goldbot/agent/pl
 | Marché | Stratégie publique | Entrée | Sortie |
 |---|---|---|---|
 | Or, argent, BTC, ETH, SOL, XRP | Tortues (achat seul) | clôture au plus haut de 55 jours | plus bas de 20 jours |
-| US500, NAS100 | RSI-2 de Larry Connors | repli brutal (RSI 2 jours sous 10) au-dessus de la moyenne 200 jours | clôture au-dessus de la moyenne 5 jours, ou stop à 3 ATR |
+| US500, NAS100, US30 | RSI-2 de Larry Connors | repli brutal (RSI 2 jours sous 10) au-dessus de la moyenne 200 jours | clôture au-dessus de la moyenne 5 jours, ou stop à 3 ATR |
 | 28 paires de devises, pétrole | aucune | surveillés, non tradés | |
 
 ### Résultat du banc d'essai
@@ -26,17 +26,34 @@ L'IA ne trade pas au feeling. Le plan est écrit d'avance dans `goldbot/agent/pl
 
 | Période | Trades | Gagnants | Gains / pertes | Par an | Pire baisse |
 |---|---|---|---|---|---|
-| 2006 à 2019 (choix des stratégies) | 328 | 64 % | 2,49 | +5,4 % | -10,6 % |
-| 2020 à décembre 2026 (vérification) | 195 | 60 % | 2,95 | +12,4 % | -11,3 % |
+| 2006 à 2019 (choix des stratégies) | 430 | 66 % | 2,16 | +5,5 % | -10,6 % |
+| 2020 à décembre 2026 (vérification) | 240 | 62 % | 2,61 | +12,6 % | -11,2 % |
 
 À lire avec prudence :
 - Une grande partie du gain depuis 2020 vient des cryptos, qui ont énormément monté. Rien ne dit que ça recommencera.
 - Ces cryptos ont été choisies parce qu'elles existent encore aujourd'hui, ce qui embellit le passé.
 - 2022 a fini à -4 %. Les pertes de plusieurs mois sont normales.
 - Seul le plan est rejoué, pas l'IA.
+- Or, argent et cryptos donnent peu de trades (17 à 25 chacun depuis 2020), et ETH, SOL et XRP n'ont presque pas de passé avant 2020 : leur résultat est moins solide que celui des indices.
+
+### Avec combien commencer ?
+
+Un courtier impose un lot minimum. Si ce lot risque plus de 1 % du capital, le bot refuse le trade. Depuis 2020, avec les lots minimums habituels :
+
+| Départ | Compte cent (lots 100 fois plus petits) | Compte standard |
+|---|---|---|
+| 50 $ | 149 trades, 50 $ -> 103 $, pire baisse -10,2 % | aucun trade possible |
+| 100 $ | 237 trades, 100 $ -> 232 $, pire baisse -11,1 % | aucun trade possible |
+| 500 $ | 242 trades, 500 $ -> 1 002 $, pire baisse -9,6 % | 13 trades seulement |
+| 1 000 $ | 241 trades, 1 000 $ -> 2 018 $, pire baisse -10,8 % | 54 trades |
+
+- **Petit capital = compte cent**, à demander au courtier. Vérifie qu'il y propose l'or, les indices et les cryptos : ce n'est pas toujours le cas.
+- **Avec 50 $, le gain est de quelques dollars par an.** Un abonnement IA payant coûte plus que ça : prends une IA gratuite (DeepSeek par OpenCode, ou locale).
+- L'interface affiche « Actifs à ta portée » d'après les vrais lots de ton compte.
 
 ### Ce qui a été testé et rejeté
 
+- **16 marchés sur 17 candidats.** Pour entrer, un marché doit gagner avant 2020 et depuis (gains / pertes d'au moins 1,1, 20 trades par période), tenir avec des frais plus élevés et améliorer l'ensemble. Seul US30 a réussi. Refusés : indices européens et asiatiques, US2000 (pas assez de passé), platine, palladium, gaz, WTI, obligations. Cuivre et Brent gagnent sur les deux périodes, mais avec trop peu de trades.
 - **Chaîne de Markov à 4 états avec seuil de confiance à 80 %** (vue sur TikTok, « 250 $ → 5 184 $ en 14 h ») : -10 % par an en H4 avec 41 % de baisse, -61 % par an en H1. Pas mieux que pile ou face.
 - **Devises** : Tortues, momentum 12 mois, moyenne 200 jours, croisement 50/200, RSI-2 et Bollinger. Aucune ne gagne nettement après frais.
 - **Plan du livre Forexagone** (moyenne 100 jours, RSI, SAR parabolique) : excellent en apparence sur les devises, mais c'était un défaut des clôtures journalières de Yahoo. Avec des jours refaits à partir des heures, il perd.
@@ -118,4 +135,4 @@ Il refuse tout compte qui n'est pas démo. Le compte réel demande `compte_reel 
 
 ## Limites de la simulation
 
-Prix Yahoo Finance, parfois en retard de quelques minutes. L'écart achat/vente est estimé, et les frais de nuit (swaps) ne sont pas comptés.
+Prix Yahoo Finance, parfois en retard de quelques minutes. L'écart achat/vente est estimé, et le compte fictif ne compte pas les frais de nuit (swaps), alors que le banc d'essai les compte.

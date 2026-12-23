@@ -22,7 +22,7 @@ from goldbot.config import MT5Config
 @pytest.fixture
 def pilote(tmp_path):
     m = Marche(); m.jour = {"XAUUSD": HAUSSE, "BTCUSD": HAUSSE}
-    a = Agent(Reglages(), Simulation(tmp_path, 1000.0, list(BASE), m), IA(achat("XAUUSD")), tmp_path)
+    a = Agent(Reglages(), Simulation(tmp_path, 1000.0, list(BASE), m, lots=0), IA(achat("XAUUSD")), tmp_path)
     p = Pilote(a)
     p.pas(0)
     return p
@@ -168,3 +168,17 @@ def test_connexion_de_l_ia(pilote):
     pilote.agent.cerveau = Deconnectee(); pilote.verifier_ia(); time.sleep(.3)
     assert pilote.etat["ia_prete"] is False and "Not logged in" in pilote.avis[-1]["texte"]
     assert all(i["aide"] for i in pilote.etat["ias"])
+
+
+def test_recommencer_avec_50_dollars(pilote, tmp_path):
+    faire(pilote, quoi="analyser")
+    assert pilote.etat["positions"]
+    for faux in (5, "x", None, float("nan")):
+        faire(pilote, quoi="capital", montant=faux)
+        assert pilote.etat["positions"] and not pilote.avis[-1]["ok"]
+    faire(pilote, quoi="capital", montant=50)
+    e = pilote.etat
+    assert e["capital"] == 50 == e["depart"] and not e["positions"] and not e["ordres"] and not e["arret"] and not e["actif"]
+    assert list(tmp_path.glob("compte_*.json")) and list(tmp_path.glob("journal_*.jsonl"))   # rien n'est perdu
+    faire(pilote, quoi="analyser")
+    assert pilote.etat["positions"] and sum(p["risque"] for p in pilote.etat["positions"]) <= 1.51

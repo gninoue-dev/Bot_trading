@@ -13,9 +13,11 @@ from ..indicators import adx, atr, ema, rsi
 
 DEVISES = ("EUR", "GBP", "AUD", "NZD", "USD", "CAD", "CHF", "JPY")  # ordre habituel de cotation
 MAJEURES = {"EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "USDCAD", "USDCHF", "USDJPY"}
-AUTRES = {"XAUUSD": "GC=F", "XAGUSD": "SI=F", "WTI": "CL=F", "US500": "ES=F", "NAS100": "NQ=F",
+AUTRES = {"XAUUSD": "GC=F", "XAGUSD": "SI=F", "WTI": "CL=F", "US500": "ES=F", "NAS100": "NQ=F", "US30": "YM=F",
           "BTCUSD": "BTC-USD", "ETHUSD": "ETH-USD", "SOLUSD": "SOL-USD", "XRPUSD": "XRP-USD"}
 YAHOO = {a + b: f"{a}{b}=X" for i, a in enumerate(DEVISES) for b in DEVISES[i + 1:]} | AUTRES
+# Plus petite quantité qu'un courtier MT5 accepte en général (elle varie : l'agent lit la vraie valeur sur ton compte)
+LOT_MIN = {"XAUUSD": 1, "XAGUSD": 50, "US500": .1, "NAS100": .1, "US30": .1, "BTCUSD": .01, "ETHUSD": .1, "SOLUSD": 1, "XRPUSD": 100}
 CRYPTO = ("BTC", "ETH", "SOL", "XRP", "LTC", "DOGE", "ADA", "BNB")
 
 

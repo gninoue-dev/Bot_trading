@@ -80,7 +80,7 @@ class Agent:
     def __init__(self, r: Reglages, bras=None, cerveau=None, dossier: Path | None = None):
         self.r = r
         self.dossier = dossier or ROOT / "state" / ("agent_" + r.mode)
-        self.bras = bras or (Simulation(self.dossier, r.capital_simulation, r.symboles) if r.mode == "simulation"
+        self.bras = bras or (Simulation(self.dossier, r.capital_simulation, r.symboles, lots=0.01 if r.compte_cent else 1.0) if r.mode == "simulation"
                              else MetaTrader(r.mt5, r.symboles, r.compte_reel))
         self.cerveau = cerveau or Cerveau(r.ia, r.modele, r.commande, r.delai_ia)
         self.garde = RiskGuard(r.garde(), self.dossier / "risque.json")

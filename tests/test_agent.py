@@ -64,7 +64,7 @@ def monde(tmp_path):
     def creer(*actions, signaux=("XAUUSD",), **k):
         m = Marche()
         m.jour = {s: REPLI if s == "US500" else HAUSSE for s in signaux}
-        b = Simulation(tmp_path, 1000.0, list(BASE), m)
+        b = Simulation(tmp_path, 1000.0, list(BASE), m, lots=0)
         a = Agent(Reglages(**k), b, IA(*actions), tmp_path)
         b.actualiser()
         return a, b, m
@@ -80,7 +80,7 @@ def test_plan_lit_les_deux_strategies(monde):
     assert set(p["suivi"]) == {"XAUUSD", "US500", "BTCUSD", "ETHUSD", "SOLUSD"} and p["suivi"]["XAUUSD"]["pret"] == 1
 
 
-@pytest.mark.parametrize("s,nom", [("GOLD", "Tortues"), ("XAUUSDm", "Tortues"), ("BTCUSD.r", "Tortues"), ("USTEC", "RSI-2"), ("US500.cash", "RSI-2"),
+@pytest.mark.parametrize("s,nom", [("GOLD", "Tortues"), ("XAUUSDm", "Tortues"), ("BTCUSD.r", "Tortues"), ("USTEC", "RSI-2"), ("US500.cash", "RSI-2"), ("US30.cash", "RSI-2"),
                                    ("EURUSD", ""), ("XAUEUR", ""), ("WTI", ""), ("TESLA", "")])
 def test_noms_des_courtiers(s, nom):
     assert strategie(s) == nom
@@ -270,3 +270,22 @@ def test_mt5_parcours_complet(tmp_path):
     assert p.symbole == "XAUUSD" and 0 < p.risque <= 5e5 and mt.ordres[0]["sl"] > 0 and mt.ordres[0]["tp"] == 0
     a._tout_fermer("test")
     assert [p.ticket for p in mt.pos] == [1]
+
+
+def test_petit_compte_et_lot_minimum(tmp_path):
+    m = Marche(); m.jour = {"XAUUSD": HAUSSE}
+    b = Simulation(tmp_path, 1000.0, list(BASE), m, lots=1)
+    a = Agent(Reglages(), b, IA(achat("XAUUSD")), tmp_path); b.actualiser()
+    assert "capital trop petit" in a.cycle() and not b.positions()      # une once d'or risquerait plus de 1 %
+    d = a.plan["suivi"]["XAUUSD"]["distance"]; mini = b.capital_min("XAUUSD", d, .01)
+    assert Simulation(tmp_path, 1, list(BASE), m, lots=.01).capital_min("XAUUSD", d, .01) == pytest.approx(mini / 100)
+    assert mini > 1000
+    b.etat["solde"] = mini * 1.2; a.garde.reset(); a.cycle()
+    p, = b.positions()
+    assert p.volume == 1 and p.risque <= mini * 1.2 * .01
+
+
+def test_epreuve_avec_lots():
+    j = {"XAUUSD": jours(3500 * np.append(HAUSSE, np.linspace(1, 1.3, 60)))}
+    assert rejouer(j, lots=1)["trades"] == 0 and rejouer(j, lots=1)["sautes"] > 0
+    assert rejouer(j, lots=1, capital=1e6)["final"] == pytest.approx(rejouer(j, capital=1e6)["final"], rel=.001)
