@@ -1,10 +1,10 @@
-# Pieuvre, agent de trading IA
+# Trading Desk IA
 
-![Interface : une pieuvre au milieu des devises](docs/pieuvre.png)
+![Salle de trading : l'IA au centre, les actifs autour](docs/salle.png)
 
 *Capture de démonstration : trades et gains inventés.*
 
-Une IA au choix analyse **28 paires de devises, l'or, l'argent, le pétrole, les indices et les cryptos**, puis décide de ses trades. Une interface 3D montre ce qu'elle fait, les gains et les pertes. Le compte est fictif par défaut, ou relié à **MetaTrader 5**. Pour **Linux et Windows**.
+Connecte ton IA (Claude, ChatGPT, Gemini, DeepSeek…), elle fait tourner un **plan de trading public et testé** sur l'or, l'argent, les indices US et les cryptos, et surveille 28 paires de devises. Compte fictif par défaut, ou relié à **MetaTrader 5**. Pour **Linux et Windows**.
 
 > ⚠️ **Avertissement.** Le trading comporte un risque réel de perte en capital. Aucun bot ne garantit des gains, et les performances passées ne préjugent pas des performances futures. Utilise d'abord le mode papier, puis un compte démo, et ne risque que de l'argent que tu peux te permettre de perdre.
 
@@ -14,16 +14,19 @@ Une IA au choix analyse **28 paires de devises, l'or, l'argent, le pétrole, les
 
 Linux : `./lancer.sh`. Windows : double-clic sur `lancer.bat`.
 
-Une IA (Claude, DeepSeek, Gemini, ChatGPT ou un modèle local, **sans clé API**) parcourt les devises, l'or, les indices et les cryptos, puis décide elle-même d'ouvrir, de fermer ou de protéger ses positions. Des freins codés en dur limitent les pertes. Par défaut, le compte est **simulé** aux vrais prix.
+L'IA utilise ton abonnement, **sans clé API**. Elle ne peut ouvrir que les trades du plan, et des freins codés en dur limitent les pertes.
+
+**Plan rejoué sur 2020-2026** (frais compris, 1 % de risque par trade) : +12,4 % par an, 60 % de trades gagnants, pire baisse -11,3 %. Détails, limites et stratégies rejetées : [`docs/AGENT_IA.md`](docs/AGENT_IA.md).
 
 ```bash
-goldbot agent interface  # la page 3D
+goldbot agent interface  # la salle de trading
+goldbot agent tester     # rejoue le plan sur 20 ans de prix
 goldbot agent scan       # le marché en un coup d'œil
 goldbot agent une-fois   # une analyse complète
 goldbot agent tourner    # en continu
 ```
 
-Fonctionnement, freins et limites : [`docs/AGENT_IA.md`](docs/AGENT_IA.md). La suite de cette page décrit l'ancien bot sur l'or, à règles fixes, toujours disponible. **Ses résultats ne sont pas ceux de l'agent IA.**
+La suite de cette page décrit l'ancien bot sur l'or, à règles fixes, toujours disponible. **Ses résultats ne sont pas ceux de l'agent IA.**
 
 ---
 

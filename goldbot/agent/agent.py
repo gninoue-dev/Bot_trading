@@ -15,27 +15,28 @@ from ..notify import Notifier
 from ..risk import RiskGuard
 from .bras import MetaTrader, Simulation, maintenant
 from .cerveau import SCHEMA, Cerveau
-from .controle import verifier_ouverture, verifier_stop
+from .controle import sante, verifier_ouverture, verifier_stop
 from .marche import balayer
+from .plan import lire
 from .reglages import Reglages
 from .tableau import ecrire, journal
 
 log = logging.getLogger("goldbot")
 
-CONSIGNE = """Tu es le moteur de décision d'un logiciel de trading automatique. Tu ne conseilles personne : tu renvoies des
-actions structurées que le logiciel contrôle puis applique au compte ({compte}).
+CONSIGNE = """Tu es le cerveau d'un logiciel de trading automatique ({compte}). Le plan de trading est écrit d'avance et testé :
+tu le suis, tu n'improvises pas. Le logiciel calcule les signaux, place les stops et gère les sorties tout seul.
 
-But : faire croître le capital sur la durée. Ne pas perdre passe avant gagner. Ne rien faire est une bonne décision,
-et c'est la plus fréquente : n'ouvre que si plusieurs éléments concordent (tendance H4, force, niveau, momentum).
+Ton travail à chaque passage :
+1. Lis les ENTRÉES PERMISES. Ce sont les seuls trades possibles aujourd'hui. Par défaut, prends-les.
+2. Écarte une entrée seulement si les chiffres montrent un vrai problème : capital en forte baisse, plusieurs entrées qui sont le
+   même pari (garde la plus nette), risque total presque atteint. Dis pourquoi dans « analyse ».
+3. Choisis risque_pct entre 0 et {risque:g}. Normal : {risque:g}. Moitié si la situation est moins nette.
+4. Dans « analyse », explique en français simple, en 3 phrases au plus, ce que tu vois et ce que tu fais.
 
-Règles appliquées par le logiciel, une action qui les viole est refusée :
-- risque_pct entre 0 et {risque:g} (en % du capital), {total:g} % au total, {nb} positions au plus, une par actif, deux au plus sur la même devise dans le même sens ;
-- stop obligatoire entre 0,5 et 6 ATR H4, objectif à au moins 1,5 fois la distance du stop ;
-- un stop ne se déplace que vers le prix.
-
-Actions : ouvrir (symbole, sens, stop, objectif, risque_pct), fermer (id), deplacer_stop (id, stop). Liste vide si rien à faire.
-Tu n'as que les chiffres ci-dessous : pas d'actualités ni de calendrier économique, ne les invente pas.
-Réponds uniquement avec un objet JSON conforme à ce schéma, « analyse » et « raison » en français, courtes :
+Limites vérifiées par le logiciel : {total:g} % de risque au total, {nb} positions au plus, une par actif, deux au plus sur le même pari.
+Le plan : « Tortues » achète un plus haut de 55 jours et sort sous le plus bas de 20 jours. « RSI-2 » achète un repli brutal
+au-dessus de la moyenne 200 jours et sort au rebond. Aucune entrée permise = liste d'actions vide, c'est normal et fréquent.
+Tu n'as pas les actualités : n'en invente pas. Réponds uniquement avec un objet JSON conforme à ce schéma :
 {schema}
 """
 
@@ -44,25 +45,24 @@ def _n(x: float) -> str:
     return f"{x:.6g}"
 
 
-def rediger(r: Reglages, bras, fiches: dict) -> str:
+def rediger(r: Reglages, bras, fiches: dict, plan: dict) -> str:
     """Le dossier complet donné à l'IA."""
-    cap = bras.capital()
+    note = sante(bras.clos())
     t = [CONSIGNE.format(compte="simulation" if r.mode == "simulation" else "MetaTrader 5", risque=r.risque_max * 100,
                          total=r.risque_total_max * 100, nb=r.positions_max, schema=json.dumps(SCHEMA, ensure_ascii=False)),
-         f"Heure : {maintenant():%A %Y-%m-%d %H:%M} UTC. Capital : {cap:.2f} {bras.monnaie}.", "", "POSITIONS OUVERTES"]
-    t += [f"id {p.id} : {'achat' if p.sens > 0 else 'vente'} {p.symbole}, entrée {_n(p.entree)}, stop {_n(p.stop)}, "
-          f"objectif {_n(p.objectif)}, résultat {p.profit:+.2f}, perte au stop {p.risque:.2f}" for p in bras.positions()] or ["aucune"]
+         f"Heure : {maintenant():%A %Y-%m-%d %H:%M} UTC. Capital : {bras.capital():.2f} {bras.monnaie}. "
+         f"Santé de la stratégie (TSSF) : {'pas assez de trades' if note is None else note}.", "", "ENTRÉES PERMISES"]
+    t += [f"{s} : achat, stratégie {e['strategie']}, prix {_n(bras.prix(s)[1])}, stop {_n(e['stop'])}" if s in bras.symboles() else f"{s} : marché fermé, attendre"
+          for s, e in plan["entrees"].items()] or ["aucune"]
+    t += ["", "POSITIONS OUVERTES (sorties gérées par le logiciel)"]
+    t += [f"{'achat' if p.sens > 0 else 'vente'} {p.symbole}, entrée {_n(p.entree)}, stop {_n(p.stop)}, résultat {p.profit:+.2f}, "
+          f"perte au stop {p.risque:.2f}" for p in bras.positions()] or ["aucune"]
+    t += ["", "ACTIFS SUIVIS PAR LE PLAN (proche = part du chemin vers une entrée)"]
+    t += [f"{s} : {x['strategie']}, proche {x['pret']:.0%}" for s, x in plan["suivi"].items()]
     t += ["", "DERNIERS TRADES FERMÉS"]
-    t += [f"{c['date']} {'achat' if c['sens'] > 0 else 'vente'} {c['symbole']} : {c['gain']:+.2f} ({c['raison']})" for c in bras.clos()[-10:]] or ["aucun"]
-    t += ["", f"MARCHÉ : {len(fiches)} actifs ouverts, du plus au moins intéressant selon un tri simple",
-          "tendance de -3 (baisse) à +3 (hausse) sur moyennes H4 20/50/200 ; pos20 = place dans la zone des 20 derniers jours, 0 bas, 100 haut",
-          "actif | prix | atrH4 | tendance | adxH4 | rsiH1 | rsiH4 | pos20 | var1j% | var5j% | écart/atr"]
-    t += [f"{s} | {_n(f['prix'])} | {_n(f['atr_h4'])} | {f['tendance']:+d} | {f['adx_h4']:.0f} | {f['rsi_h1']:.0f} | {f['rsi_h4']:.0f} | "
-          f"{f['position_20j']:.0f} | {f['var_1j']:+.2f} | {f['var_5j']:+.2f} | {f['ecart_atr']:.2f}" for s, f in fiches.items()]
-    suivis = {p.symbole for p in bras.positions()}
-    t += ["", "DÉTAIL (plus haut et plus bas 20 jours, 16 dernières clôtures H4)"]
-    t += [f"{s} : haut {_n(f['haut_20j'])}, bas {_n(f['bas_20j'])}, clôtures {' '.join(_n(x) for x in f['clotures_h4'])}"
-          for i, (s, f) in enumerate(fiches.items()) if i < 12 or s in suivis]
+    t += [f"{c['date']} {c['symbole']} : {c['gain']:+.2f} ({c['raison']})" for c in bras.clos()[-10:]] or ["aucun"]
+    t += ["", f"CONTEXTE : {len(fiches)} actifs ouverts, pour information", "actif | prix | tendance -3 à +3 | adxH4 | rsiH4 | var1j% | var5j%"]
+    t += [f"{s} | {_n(f['prix'])} | {f['tendance']:+d} | {f['adx_h4']:.0f} | {f['rsi_h4']:.0f} | {f['var_1j']:+.2f} | {f['var_5j']:+.2f}" for s, f in fiches.items()]
     return "\n".join(t)
 
 
@@ -88,6 +88,8 @@ class Agent:
         self.journal = self.dossier / "journal.jsonl"
         self.ordres = deque((n for n in journal(self.journal) if "ordre" in n), maxlen=40)
         self.fiches: dict = {}
+        self.plan: dict = {"entrees": {}, "sorties": {}, "stops": {}, "suivi": {}}
+        self.reflexion = 0.0                # heure de la dernière réponse de l'IA
         self.annuler = False
         self.suivre = lambda phase: None    # l'interface s'y branche pour montrer ce que fait l'agent
         self.pendant = lambda: None         # appelé pendant que l'IA réfléchit : freins et commandes restent actifs
@@ -151,7 +153,35 @@ class Agent:
             raise boite[0]
         return boite[0]
 
-    def cycle(self) -> str:
+    def lire_plan(self) -> dict:
+        self.plan = lire(self.bras.jours(), self.bras.positions())
+        return self.plan
+
+    def proteger(self) -> list[str]:
+        """Sorties et stops du plan. Exécutés sans attendre l'IA : une IA en panne ne laisse jamais une position sans gestion."""
+        faits, plan = [], self.lire_plan()
+        for p in self.bras.positions():
+            if p.symbole not in self.bras.symboles():
+                continue     # marché fermé : au prochain passage
+            if raison := plan["sorties"].get(p.id):
+                res = self.fermer(p, raison)
+                faits.append(f"{'fermé' if res.ok else 'ÉCHEC de fermeture'} {p.symbole} {p.profit:+.2f} ({raison})")
+            elif p.id in plan["stops"]:
+                try:
+                    id_, stop = verifier_stop({"id": p.id, "stop": plan["stops"][p.id]}, self.bras)
+                    res = self.bras.deplacer_stop(id_, stop)
+                except ValueError:
+                    res = self.fermer(p, "stop du plan dépassé")
+                    faits.append(f"fermé {p.symbole} {p.profit:+.2f} (stop du plan dépassé)")
+                    continue
+                self._ordre(f"Remonter le stop de {p.symbole} à {_n(stop)}", res)
+                faits.append(f"stop de {p.symbole} remonté à {_n(stop)}")
+        for x in faits:
+            self._dire(x)
+        return faits
+
+    def cycle(self, demande: bool = True) -> str:
+        """Une analyse complète. demande=False : passage automatique, l'IA n'est réveillée que s'il y a une décision à prendre."""
         self.annuler = False
         self.suivre("balayage")
         self.bras.actualiser(historique=True)
@@ -162,50 +192,44 @@ class Agent:
         fiches = self.fiches = balayer(self.bras)
         if not fiches:
             return "marchés fermés"
+        resultats = self.proteger()
+        plan = self.lire_plan()
+        prises = {p.symbole for p in self.bras.positions()}
+        possibles = [s for s in plan["entrees"] if s not in prises and s in self.bras.symboles()]
+        if not demande and not possibles and time.time() - self.reflexion < 6 * 3600:
+            self._noter(capital=round(self.bras.capital(), 2), resultats=resultats)
+            ecrire(self)
+            return " ; ".join(resultats) or "aucun signal, on attend"
         self.suivre("réflexion")
-        decision = self._penser(rediger(self.r, self.bras, fiches))
+        decision = self._penser(rediger(self.r, self.bras, fiches, plan))
         if self.annuler:
             return "analyse annulée"
+        self.reflexion = time.time()
         self.suivre("ordres")
         self.bras.actualiser()   # l'IA a réfléchi : on contrôle avec les prix du moment
-        resultats = []
         if bloque := self.freins():
             resultats.append(bloque)
         else:
-            # Fermetures et stops d'abord : ils libèrent du risque
-            actions = [a for a in decision["actions"] if isinstance(a, dict)][:12]
-            for a in sorted(actions, key=lambda a: a.get("type") == "ouvrir"):
-                resultats.append(self._appliquer(a, fiches))
+            resultats += [self._appliquer(a) for a in decision["actions"][:12] if isinstance(a, dict)]
         self._noter(capital=round(self.bras.capital(), 2), ia=self.cerveau.nom, actifs=len(fiches),
                     analyse=str(decision.get("analyse", ""))[:1000], resultats=resultats)
         ecrire(self)
         return " ; ".join(resultats) or "rien à faire"
 
-    def _appliquer(self, a: dict, fiches: dict) -> str:
+    def _appliquer(self, a: dict) -> str:
         raison = str(a.get("raison", ""))[:300]
-        nom = f"{a.get('type')} {a.get('symbole') or a.get('id')}"
         try:
-            if a.get("type") == "ouvrir":
-                m = maintenant()
-                s, sens, vol, stop, obj = verifier_ouverture(a, self.bras, fiches, self.r, m.weekday() == 4 and m.hour >= 18)
-                res = self.bras.ouvrir(s, sens, vol, stop, obj, raison)
-                nom = f"{'ACHAT' if sens > 0 else 'VENTE'} {s}, stop {_n(stop)}, objectif {_n(obj)}"
-            elif a.get("type") == "fermer":
-                p = next((p for p in self.bras.positions() if p.id == a.get("id")), None)
-                if p is None:
-                    raise ValueError("position inconnue")
-                res = self.fermer(p, "décision de l'IA")
-                nom = f"fermeture {p.symbole} {p.profit:+.2f}"
-            elif a.get("type") == "deplacer_stop":
-                res = self.bras.deplacer_stop(*verifier_stop(a, self.bras))
-            else:
-                raise ValueError("action inconnue")
+            if a.get("type") != "ouvrir":
+                raise ValueError("action hors du plan")
+            note = sante(self.bras.clos())
+            s, sens, vol, stop = verifier_ouverture(a, self.bras, self.plan, self.r, 0.5 if note is not None and note < 1 else 1.0)
         except ValueError as e:
-            texte = f"refusé : {nom} ({e})"
+            texte = f"refusé : {a.get('type')} {a.get('symbole')} ({e})"
             log.info(texte)
             return texte
-        if a["type"] != "fermer":
-            self._ordre(nom, res)
+        nom = f"{'ACHAT' if sens > 0 else 'VENTE'} {s}, stop {_n(stop)}"
+        res = self.bras.ouvrir(s, sens, vol, stop, 0.0, raison)
+        self._ordre(nom, res)
         texte = f"{nom} : {raison}" if res.ok else f"ordre rejeté : {nom} ({res.message})"
         self._dire(texte)
         return texte
@@ -221,7 +245,7 @@ class Agent:
                     connecte = True
                 if time.time() >= prochaine:
                     prochaine = time.time() + self.r.minutes * 60
-                    log.info("Analyse : %s", self.cycle())
+                    log.info("Analyse : %s", self.cycle(demande=False))
                 else:   # entre deux analyses, les freins veillent toujours
                     self.bras.actualiser()
                     self.freins()

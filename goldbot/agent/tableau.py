@@ -28,9 +28,9 @@ def ecrire(agent) -> Path:
     marge = (haut - bas) or 1
     points = " ".join(f"{i * 800 / max(1, len(caps) - 1):.1f},{190 - (c - bas) / marge * 180:.1f}" for i, c in enumerate(caps))
     lignes = "".join(f"<tr><td>{e(p.symbole)}</td><td>{'achat' if p.sens > 0 else 'vente'}</td><td>{p.entree:.6g}</td><td>{p.stop:.6g}</td>"
-                     f"<td>{p.objectif:.6g}</td><td class={'gain' if p.profit >= 0 else 'perte'}>{p.profit:+.2f}</td></tr>" for p in b.positions())
-    decisions = "".join(f"<article><time>{e(n['date'][:16].replace('T', ' '))}</time><p>{e(n.get('analyse') or n.get('blocage') or 'Erreur : ' + n.get('erreur', ''))}</p>"
-                        f"<ul>{''.join(f'<li>{e(x)}</li>' for x in n.get('resultats', []))}</ul></article>" for n in reversed([n for n in notes if 'ordre' not in n][-20:]))
+                     f"<td>{f'{p.objectif:.6g}' if p.objectif else 'selon le plan'}</td><td class={'gain' if p.profit >= 0 else 'perte'}>{p.profit:+.2f}</td></tr>" for p in b.positions())
+    decisions = "".join(f"<article><time>{e(n['date'][:16].replace('T', ' '))}</time><p>{e(n.get('analyse') or n.get('blocage') or ('Erreur : ' + n['erreur'] if n.get('erreur') else 'Gestion automatique du plan'))}</p>"
+                        f"<ul>{''.join(f'<li>{e(x)}</li>' for x in n.get('resultats', []))}</ul></article>" for n in reversed([n for n in notes if n.get('analyse') or n.get('blocage') or n.get('erreur') or n.get('resultats')][-20:]))
     html = f"""<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="60">
 <title>Agent de trading</title><style>
 body{{font:16px/1.5 system-ui,sans-serif;background:#10151f;color:#e8ecf3;max-width:900px;margin:auto;padding:24px}}

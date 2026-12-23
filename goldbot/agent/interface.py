@@ -18,9 +18,11 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ..data import resample
 from .agent import Agent, verrouiller
 from .bras import maintenant
-from .cerveau import COMMANDES, Cerveau
+from .cerveau import COMMANDES, CONNEXION, Cerveau
+from .controle import sante
 from .marche import DEVISES, balayer
 from .tableau import journal
 
@@ -50,6 +52,10 @@ class Pilote:
         self.actif = self.connecte = False
         self.phase, self.prochaine, self.releve = "connexion", 0.0, 0.0
         self.etat: dict = {"phase": "connexion", "avis": []}
+        self.ia_prete: bool | None = None    # None : pas encore vérifiée ou vérification en cours
+        self.graphiques: dict[str, list] = {}
+        f = Path(__file__).with_name("epreuve.json")
+        self.epreuve = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
         self._brancher()
 
     def _brancher(self) -> None:
@@ -70,7 +76,8 @@ class Pilote:
         a, b = self.agent, self.agent.bras
         e = {"phase": self.phase, "actif": self.actif, "connecte": self.connecte, "avis": list(self.avis),
              "arret": a.garde.state.halted_reason if a.garde.state.halted else "", "prochaine": self.prochaine if self.actif else 0,
-             "ia": a.cerveau.nom, "ias": [n for n, c in COMMANDES.items() if shutil.which(c[0])], "mode": a.r.mode,
+             "ia": a.cerveau.nom, "ia_prete": self.ia_prete, "epreuve": self.epreuve,
+             "ias": [{"nom": n, "installee": bool(shutil.which(c[0])), "aide": CONNEXION[n]} for n, c in COMMANDES.items()], "mode": a.r.mode,
              "minutes": a.r.minutes, "limites": {"trade": a.r.risque_max, "total": a.r.risque_total_max, "positions": a.r.positions_max,
                                                  "jour": a.r.perte_jour_max, "baisse": a.r.baisse_max}}
         if self.connecte:
@@ -87,7 +94,7 @@ class Pilote:
             e |= {"courtier": b.courtier(), "monnaie": b.monnaie, "capital": cap, "jour": cap - debut,
                   "gains": sum(c["gain"] for c in clos if c["gain"] > 0), "pertes": -sum(c["gain"] for c in clos if c["gain"] < 0),
                   "latent": sum(p.profit for p in pos), "clos": clos[-30:], "nb_clos": len(clos),
-                  "nb_gagnes": sum(c["gain"] > 0 for c in clos),
+                  "nb_gagnes": sum(c["gain"] > 0 for c in clos), "sante": sante(clos), "plan": a.plan["suivi"], "signaux": list(a.plan["entrees"]),
                   "courbe": [n["capital"] for n in notes if "capital" in n][-300:] + [cap],
                   "positions": [{"id": p.id, "symbole": p.symbole, "sens": p.sens, "entree": p.entree, "stop": p.stop, "objectif": p.objectif,
                                  "profit": p.profit, "risque": p.risque if p.risque != float("inf") else None,
@@ -129,9 +136,34 @@ class Pilote:
             a.annuler = True
             a.r = replace(a.r, ia=c["nom"], modele="", commande=[])
             a.cerveau = Cerveau(c["nom"], delai=a.r.delai_ia)
-            self.dire(f"Cerveau : {c['nom']}")
+            self.verifier_ia()
         elif quoi == "compte" and c.get("mode") in ("simulation", "mt5") and c["mode"] != a.r.mode:
             self._changer_compte(c["mode"])
+
+    def verifier_ia(self) -> None:
+        """Pose une question minuscule à l'IA choisie : seule façon sûre de savoir si le compte est connecté."""
+        cerveau, self.ia_prete = self.agent.cerveau, None
+        essai = Cerveau(cerveau.nom, self.agent.r.modele, self.agent.r.commande, 90) if isinstance(cerveau, Cerveau) else cerveau
+
+        def travail() -> None:
+            try:
+                essai.decider('Réponds exactement : {"analyse": "prêt", "actions": []}')
+                ok, texte = True, f"{cerveau.nom} est connecté"
+            except Exception as e:  # noqa: BLE001 - affichée dans la page
+                ok, texte = False, f"{cerveau.nom} n'est pas connecté : {e}"
+            if self.agent.cerveau is cerveau:     # sinon l'utilisateur a déjà choisi une autre IA
+                self.ia_prete = ok
+                self.dire(texte, ok)
+                self.etat = {**self.etat, "ia_prete": ok, "avis": list(self.avis)}
+        threading.Thread(target=travail, daemon=True).start()
+
+    def dessiner(self) -> None:
+        """Bougies journalières pour les graphiques de la page."""
+        jours = self.agent.bras.jours()
+        for s in self.agent.fiches:
+            d = jours.get(s)
+            d = resample(self.agent.bras.bougies(s), "D1") if d is None else d
+            self.graphiques[s] = [[int(t.timestamp()), *(float(f"{x:.7g}") for x in v)] for t, v in zip(d.index[-140:], d[["open", "high", "low", "close"]].to_numpy()[-140:], strict=True)]
 
     def _changer_compte(self, mode: str) -> None:
         self.agent.annuler = True
@@ -200,6 +232,8 @@ class Pilote:
                 self.connecte, self.releve = True, time.time()
                 self._phase("balayage")
                 a.fiches = balayer(a.bras)
+                a.lire_plan()
+                self.dessiner()
                 self._phase("repos")
             if self.apres:
                 c, self.apres = self.apres, None
@@ -209,13 +243,16 @@ class Pilote:
             if a.garde.state.halted:
                 self.actif = False
             elif (self.actif and time.time() >= self.prochaine) or self.forcer:
-                self.forcer, self.prochaine = False, time.time() + a.r.minutes * 60
-                self.dire("Analyse : " + a.cycle())
+                demande, self.forcer, self.prochaine = self.forcer, False, time.time() + a.r.minutes * 60
+                self.dire("Analyse : " + a.cycle(demande))
+                self.dessiner()
                 self.releve = time.time()
             if self.phase != "repos":
                 self._phase("repos")
             if not a.fiches:    # nouveau compte : on remplit la scène
                 a.fiches = balayer(a.bras)
+                a.lire_plan()
+                self.dessiner()
                 self.publier()
             if time.time() - self.releve >= a.bras.rythme:
                 self._relever()
@@ -263,6 +300,8 @@ def creer_serveur(pilote: Pilote, port: int = PORT) -> ThreadingHTTPServer:
             nom = self.path.split("?")[0].lstrip("/") or "index.html"
             if nom == "etat":
                 self._rendre(200, json.dumps({**pilote.etat, "heure": time.time()}, ensure_ascii=False).encode(), "application/json")
+            elif nom.startswith("bougies/"):
+                self._rendre(200, json.dumps(pilote.graphiques.get(nom[8:], [])).encode(), "application/json")
             elif nom in {f.name for f in WEB.iterdir()}:
                 self._rendre(200, (WEB / nom).read_bytes(), TYPES.get(Path(nom).suffix, "text/plain"))
             else:
@@ -298,6 +337,7 @@ def servir(agent: Agent, ouvrir: bool = True) -> None:
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
     adresse = f"http://127.0.0.1:{PORT}/"
     print(f"Interface ouverte sur {adresse} ({maintenant():%H:%M} UTC). Ctrl+C pour arrêter.")
+    pilote.verifier_ia()
     if ouvrir:
         webbrowser.open(adresse)
     try:

@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 
 import pytest
-from test_agent import BASE, IA, FauxMT5, Marche, achat
+from test_agent import BASE, HAUSSE, IA, FauxMT5, Marche, achat
 
 from goldbot.agent.agent import Agent
 from goldbot.agent.bras import MetaTrader, Simulation
@@ -21,8 +21,8 @@ from goldbot.config import MT5Config
 
 @pytest.fixture
 def pilote(tmp_path):
-    m = Marche()
-    a = Agent(Reglages(), Simulation(tmp_path, 1000.0, list(BASE), m), IA(achat("EURUSD")), tmp_path)
+    m = Marche(); m.jour = {"XAUUSD": HAUSSE, "BTCUSD": HAUSSE}
+    a = Agent(Reglages(), Simulation(tmp_path, 1000.0, list(BASE), m), IA(achat("XAUUSD")), tmp_path)
     p = Pilote(a)
     p.pas(0)
     return p
@@ -35,10 +35,10 @@ def faire(p, **c):
 
 
 def test_demarre_en_pause_puis_trade(pilote):
-    assert pilote.etat["phase"] == "repos" and not pilote.etat["positions"] and len(pilote.etat["actifs"]) == 6
+    assert pilote.etat["phase"] == "repos" and not pilote.etat["positions"] and len(pilote.etat["actifs"]) == 10 and set(pilote.etat["signaux"]) == {"XAUUSD", "BTCUSD"}
     faire(pilote, quoi="demarrer")
     e = pilote.etat
-    assert e["actif"] and e["positions"][0]["symbole"] == "EURUSD" and e["ordres"][0]["ok"] and e["prochaine"] > time.time()
+    assert e["actif"] and e["positions"][0]["symbole"] == "XAUUSD" and e["ordres"][0]["ok"] and e["prochaine"] > time.time()
     json.dumps(e)
     faire(pilote, quoi="fermer", id=e["positions"][0]["id"])
     e = pilote.etat
@@ -59,7 +59,7 @@ class Lente:
             time.sleep(.1)
             if self.coupee:
                 raise RuntimeError
-        return {"analyse": "", "actions": [achat("GBPUSD")]}
+        return {"analyse": "", "actions": [achat("BTCUSD")]}
     def arreter(self): self.coupee = True
 
 
@@ -119,8 +119,9 @@ def test_serveur_ferme_aux_autres_sites(pilote):
                 return x.status, x.read()
         except urllib.error.HTTPError as x:
             return x.code, b""
-    assert appel("etat")[0] == 200 and b"scene" in appel("")[1] and appel("three.core.min.js")[0] == 200
+    assert appel("etat")[0] == 200 and b"roue" in appel("")[1] and appel("roue.js")[0] == 200
     assert appel("../agent.py")[0] == 404 and appel("%2e%2e/agent.py")[0] == 404
+    assert len(json.loads(appel("bougies/XAUUSD")[1])) == 140 and appel("bougies/../x")[1] == b"[]"
     assert appel("etat", Host="pirate.com")[0] == 403
     assert appel("commande", b'{"quoi":"demarrer"}')[0] == 403                 # sans l'en-tête
     assert appel("commande", b"[]", **{"X-Agent": "1"})[0] == 400
@@ -130,11 +131,11 @@ def test_serveur_ferme_aux_autres_sites(pilote):
 
 
 def test_pont_mt5(tmp_path):
-    mt = FauxMT5(); mt.capital = 5000.0
+    mt = FauxMT5(); mt.capital = 5e7
     s = creer_pont(mt, "secret", 0); port = s.server_address[1]; threading.Thread(target=s.serve_forever, daemon=True).start()
     cle = tmp_path / "cle"; cle.write_text("secret")
     b = MetaTrader(MT5Config(symbol="EURUSD", pont=f"127.0.0.1:{port}", pont_cle=str(cle)))
-    a = Agent(Reglages(mode="mt5"), b, IA(achat("EURUSD")), tmp_path)
+    a = Agent(Reglages(mode="mt5"), b, IA(achat("XAUUSD")), tmp_path)
     p = Pilote(a); p.pas(0)
     faire(p, quoi="analyser")
     e = p.etat
@@ -157,3 +158,13 @@ def test_script_windows_sans_schema():
     assert "--json-schema" in c._arguments("/usr/bin/claude")
     a = c._arguments("C:\\npm\\claude.CMD")
     assert "--json-schema" not in a and not any('"' in x for x in a) and a[-1] != "{modele}"
+
+
+def test_connexion_de_l_ia(pilote):
+    pilote.verifier_ia(); time.sleep(.3)
+    assert pilote.etat["ia_prete"] is True
+    class Deconnectee(IA):
+        def decider(self, t): raise RuntimeError("Not logged in")
+    pilote.agent.cerveau = Deconnectee(); pilote.verifier_ia(); time.sleep(.3)
+    assert pilote.etat["ia_prete"] is False and "Not logged in" in pilote.avis[-1]["texte"]
+    assert all(i["aide"] for i in pilote.etat["ias"])

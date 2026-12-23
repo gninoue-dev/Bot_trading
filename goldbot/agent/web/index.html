@@ -2,56 +2,51 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Pieuvre de trading</title>
+<title>Trading Desk</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>Pieuvre</h1>
-  <p id="etat" role="status">Connexion…</p>
-  <label>Compte<select id="compte"><option value="simulation">Fictif</option><option value="mt5">MetaTrader 5</option></select></label>
-  <label>Cerveau<select id="ia"></select></label>
-  <button id="analyser">Analyser maintenant</button>
-  <button id="marche" class="fort">Démarrer</button>
+  <canvas id="logo" width="44" height="44" aria-hidden="true"></canvas>
+  <div class="titre"><h1><span id="nomIa">Claude</span> <b>Trading Desk</b></h1><p id="etat" role="status">Connexion…</p></div>
+  <div class="capital"><p class="sr" id="capitalTexte"></p><svg id="capital" aria-hidden="true"></svg><p id="jour"></p></div>
 </header>
 
 <main>
-  <section id="argent" aria-label="Argent">
-    <p class="petit" id="courtier"></p>
-    <h2>Capital</h2>
-    <p id="capital">–</p>
-    <p id="jour"></p>
-    <canvas id="courbe" role="img" aria-label="Courbe du capital"></canvas>
-    <h2>Trades fermés</h2>
-    <div class="balance">
-      <p>Gains<strong id="gains" class="gain">–</strong></p>
-      <div class="barre"><i id="bGains"></i></div>
-      <p>Pertes<strong id="pertes" class="perte">–</strong></p>
-      <div class="barre"><i id="bPertes"></i></div>
-    </div>
-    <p id="bilan" class="petit"></p>
-    <h2>Derniers résultats</h2>
-    <ul id="clos"></ul>
-  </section>
-
-  <section id="mer" aria-label="Marché">
-    <canvas id="scene" aria-hidden="true"></canvas>
-    <p id="secours" hidden>La 3D n'est pas disponible dans ce navigateur. Tout le reste fonctionne.</p>
-    <div id="fiche" hidden></div>
-    <div id="forces" role="group" aria-label="Force des devises sur 5 jours"></div>
-  </section>
-
-  <section id="trades" aria-label="Positions et ordres">
-    <h2>Positions ouvertes <span id="latent"></span></h2>
-    <ul id="positions"></ul>
-    <button id="toutFermer" class="danger" hidden>Tout fermer</button>
-    <h2>Ce que pense l'IA</h2>
+  <section id="salle" aria-label="Salle de trading">
+    <canvas id="roue" aria-hidden="true"></canvas>
+    <dl id="chiffres"></dl>
+    <div id="positions" aria-label="Positions ouvertes"></div>
     <p id="pensee"></p>
-    <h2>Ordres envoyés</h2>
-    <ul id="ordres"></ul>
+  </section>
+
+  <section id="graphique" aria-label="Graphique">
+    <div class="barre"><h2 id="gTitre"></h2><label class="sr" for="choix">Actif affiché</label><select id="choix"></select></div>
+    <canvas id="bougies" role="img" aria-label="Bougies journalières de l'actif choisi"></canvas>
+  </section>
+
+  <section id="fil" aria-label="Journal">
+    <div class="barre"><h2>Journal</h2></div>
+    <ul id="journal"></ul>
   </section>
 </main>
+
+<footer>
+  <button id="marche" class="fort">Démarrer</button>
+  <button id="analyser">Analyser maintenant</button>
+  <button id="connecter">Connecter mon IA</button>
+  <label>Compte <select id="compte"><option value="simulation">Fictif</option><option value="mt5">MetaTrader 5</option></select></label>
+  <button id="toutFermer" class="danger" hidden>Tout fermer</button>
+  <p id="epreuve"></p>
+</footer>
+
+<dialog id="ias" aria-labelledby="iasTitre">
+  <h2 id="iasTitre">Choisis le cerveau du bot</h2>
+  <p>Ton abonnement suffit, aucune clé API. L'IA suit le plan de trading déjà écrit dans le bot.</p>
+  <ul id="listeIas"></ul>
+  <form method="dialog"><button>Fermer</button></form>
+</dialog>
 <div id="avis" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>

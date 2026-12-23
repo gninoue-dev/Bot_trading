@@ -17,12 +17,9 @@ SCHEMA = {
     "properties": {
         "analyse": {"type": "string"},
         "actions": {"type": "array", "items": {
-            "type": "object", "required": ["type", "raison"], "additionalProperties": False,
-            "properties": {
-                "type": {"type": "string", "enum": ["ouvrir", "fermer", "deplacer_stop"]},
-                "symbole": {"type": "string"}, "sens": {"type": "string", "enum": ["achat", "vente"]},
-                "stop": {"type": "number"}, "objectif": {"type": "number"}, "risque_pct": {"type": "number"},
-                "id": {"type": "integer"}, "raison": {"type": "string"}}}}}}
+            "type": "object", "required": ["type", "symbole", "risque_pct", "raison"], "additionalProperties": False,
+            "properties": {"type": {"type": "string", "enum": ["ouvrir"]}, "symbole": {"type": "string"},
+                           "risque_pct": {"type": "number"}, "raison": {"type": "string"}}}}}}
 
 # {modele} est retiré avec son option quand aucun modèle n'est choisi
 COMMANDES = {
@@ -34,6 +31,13 @@ COMMANDES = {
     "deepseek": ["opencode", "run", "-m", "{modele}"],
     "local": ["ollama", "run", "{modele}"],
 }
+# Pour connecter chaque IA : ce que l'utilisateur installe et tape une seule fois
+CONNEXION = {"claude": "npm install -g @anthropic-ai/claude-code, puis : claude auth login",
+             "chatgpt": "npm install -g @openai/codex, puis : codex login",
+             "gemini": "npm install -g @google/gemini-cli, puis : gemini",
+             "deepseek": "npm install -g opencode-ai (gratuit, sans compte)",
+             "opencode": "npm install -g opencode-ai, puis : opencode auth login",
+             "local": "Ollama (ollama.com), puis : ollama pull deepseek-r1"}
 MODELES = {"deepseek": "opencode/deepseek-v4.1-flash-free", "local": "deepseek-r1"}
 
 

@@ -13,6 +13,7 @@ import pandas as pd
 
 from ..broker.base import OrderResult
 from .marche import YAHOO, ecart, en_parallele, yahoo
+from .plan import strategie
 
 LEVIER_MAX = 20   # valeur totale engagée / capital, en simulation
 
@@ -48,6 +49,7 @@ class Simulation:
         self.etat = json.loads(self.chemin.read_text()) if self.chemin.exists() else {
             "solde": capital, "suivant": 1, "positions": [], "clos": []}
         self.donnees: dict = {}
+        self.quotidien: dict = {}
 
     def connecter(self) -> None: ...
 
@@ -57,6 +59,7 @@ class Simulation:
         """Prix du moment. L'historique, plus lourd, n'est repris que pour une analyse."""
         if historique or not self.donnees:
             self.donnees = en_parallele(lambda s: self.source(s, "60m", "3mo"), self.choix)
+            self.quotidien = en_parallele(lambda s: self.source(s, "1d", "2y")[0], [s for s in self.choix if strategie(s)])
         else:
             prix = en_parallele(lambda s: self.source(s, "5m", "1d")[1:], list(self.donnees))
             if not prix:
@@ -83,7 +86,7 @@ class Simulation:
                 if (l <= p.stop) if p.sens > 0 else (h >= p.stop):
                     self._clore(p, min(o, p.stop) if p.sens > 0 else max(o, p.stop), "stop")
                     break
-                if (h >= p.objectif) if p.sens > 0 else (l <= p.objectif):
+                if p.objectif and ((h >= p.objectif) if p.sens > 0 else (l <= p.objectif)):
                     self._clore(p, p.objectif, "objectif")
                     break
             else:
@@ -102,6 +105,10 @@ class Simulation:
 
     def bougies(self, s: str) -> pd.DataFrame:
         return self.donnees[s][0]
+
+    def jours(self) -> dict[str, pd.DataFrame]:
+        """Bougies journalières closes des actifs du plan."""
+        return self.quotidien
 
     def prix(self, s: str) -> tuple[float, float]:
         p, d = self.donnees[s][1], ecart(s) / 2
@@ -257,6 +264,9 @@ class MetaTrader:
     def bougies(self, s: str) -> pd.DataFrame:
         return self.brokers[s].bars("H1", 1500)
 
+    def jours(self) -> dict[str, pd.DataFrame]:
+        return {s: self.brokers[s].bars("D1", 400) for s in self.symboles() if strategie(s)}
+
     def prix(self, s: str) -> tuple[float, float]:
         return self.brokers[s].bid_ask()
 
@@ -291,7 +301,7 @@ class MetaTrader:
 
     def ouvrir(self, s: str, sens: int, volume: float, stop: float, objectif: float, raison: str = "") -> OrderResult:
         d = self.brokers[s].spec().digits
-        return self.brokers[s].open(sens, volume, round(stop, d), round(objectif, d), "agent IA")
+        return self.brokers[s].open(sens, volume, round(stop, d), round(objectif, d) if objectif else None, "agent IA")
 
     def _de(self, id_: int):
         s = next((p.symbole for p in self.positions() if p.id == id_), None)

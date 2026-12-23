@@ -3,7 +3,7 @@
 mode = "simulation"          # "simulation" : argent fictif aux vrais prix. "mt5" : ton compte MetaTrader 5 (Windows)
 compte_reel = false          # en mode mt5, un compte qui n'est pas démo est refusé tant que c'est false
 capital_simulation = 1000.0
-minutes = 60                 # temps entre deux analyses (chaque analyse consomme ton abonnement IA)
+minutes = 60                 # temps entre deux passages (l'IA n'est réveillée que s'il y a un signal, ou toutes les 6 h)
 
 # Le cerveau : claude, deepseek (gratuit, par opencode), gemini, chatgpt, opencode, local (Ollama)
 ia = "claude"

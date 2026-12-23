@@ -24,4 +24,4 @@ build-backend = "setuptools.build_meta"
 include = ["goldbot*"]
 
 [tool.setuptools.package-data]
-"goldbot.agent" = ["web/*"]
+"goldbot.agent" = ["web/*", "epreuve.json"]

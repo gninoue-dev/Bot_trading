@@ -8,135 +8,175 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from goldbot.agent.agent import Agent, rediger
+from goldbot.agent.agent import Agent
 from goldbot.agent.bras import MetaTrader, Simulation
 from goldbot.agent.cerveau import COMMANDES, Cerveau, extraire
-from goldbot.agent.controle import verifier_ouverture, verifier_stop
-from goldbot.agent.marche import balayer
+from goldbot.agent.controle import sante, verifier_stop
+from goldbot.agent.epreuve import rejouer
+from goldbot.agent.plan import lire, strategie
 from goldbot.agent.reglages import Reglages, charger
 from goldbot.config import MT5Config
 
-BASE = {"EURUSD": 1.10, "GBPUSD": 1.30, "USDJPY": 150.0, "EURJPY": 165.0, "AUDUSD": 0.65, "BTCUSD": 50000.0}
+BASE = {"EURUSD": 1.10, "GBPUSD": 1.30, "USDJPY": 150.0, "EURJPY": 165.0, "AUDUSD": 0.65, "BTCUSD": 50000.0,
+        "XAUUSD": 3500.0, "US500": 6000.0, "ETHUSD": 3000.0, "SOLUSD": 150.0}
 
 
 class Marche:
-    """Faux Yahoo : prix réglables, bougies de 5 minutes fournies par le test."""
-    def __init__(self): self.prix, self.fines = dict(BASE), {}
+    """Faux Yahoo : prix réglables, bougies de 5 minutes et du jour fournies par le test."""
+    def __init__(self): self.prix, self.fines, self.jour = dict(BASE), {}, {}
     def __call__(self, s, intervalle, periode):
         now = pd.Timestamp.now(tz="UTC")
         if intervalle == "5m":
             df = pd.DataFrame(self.fines.get(s, []), columns=["open", "high", "low", "close"], dtype=float)
             df.index = [now + pd.Timedelta(minutes=5 * i) for i in range(len(df))]
             return df, self.prix[s], now
+        if intervalle == "1d":
+            return jours(BASE[s] * np.array(self.jour.get(s, PLAT))), self.prix[s], now
         idx = pd.date_range(end=now.floor("h"), periods=1500, freq="1h")
         c = BASE[s] * (1 + 0.004 * np.sin(np.arange(1500) / 20))
         df = pd.DataFrame({"open": c, "high": c * 1.001, "low": c * .999, "close": c, "volume": 0.0}, index=idx)
         return df, self.prix[s], now
 
 
+N_JOURS = 260
+PLAT = 1 + .01 * np.sin((np.arange(N_JOURS) - N_JOURS + 1) / 5 + np.pi)   # finit au milieu, en baisse
+HAUSSE = np.linspace(.8, 1, N_JOURS)                       # finit sur son plus haut : entrée des Tortues
+REPLI = np.append(np.linspace(.8, 1.05, N_JOURS - 3), [1.03, 1.01, 1.0])   # repli brutal au-dessus de la moyenne 200 : entrée RSI-2
+
+
+def jours(c):
+    idx = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("D") - pd.Timedelta("1D"), periods=len(c), freq="1D")
+    return pd.DataFrame({"open": c, "high": c * 1.005, "low": c * .995, "close": c, "volume": 0.0}, index=idx)
+
+
 class IA:
     nom = "fausse"
-    def __init__(self, *actions): self.actions, self.vu = list(actions), ""
-    def decider(self, t): self.vu = t; return {"analyse": "<b>x</b>", "actions": self.actions}
+    def __init__(self, *actions): self.actions, self.vu, self.appels = list(actions), "", 0
+    def decider(self, t): self.vu = t; self.appels += 1; return {"analyse": "<b>x</b>", "actions": self.actions}
 
 
-def achat(s, d=0.01, r=1.0, ratio=2, sens=1):
-    p = BASE[s]
-    return {"type": "ouvrir", "symbole": s, "sens": "achat" if sens > 0 else "vente", "stop": p * (1 - sens * d),
-            "objectif": p * (1 + sens * d * ratio), "risque_pct": r, "raison": "test"}
+def achat(s, r=1.0):
+    return {"type": "ouvrir", "symbole": s, "risque_pct": r, "raison": "test"}
 
 
 @pytest.fixture
 def monde(tmp_path):
-    def creer(*actions, **k):
+    def creer(*actions, signaux=("XAUUSD",), **k):
         m = Marche()
-        r = Reglages(**k)
+        m.jour = {s: REPLI if s == "US500" else HAUSSE for s in signaux}
         b = Simulation(tmp_path, 1000.0, list(BASE), m)
-        a = Agent(r, b, IA(*actions), tmp_path)
+        a = Agent(Reglages(**k), b, IA(*actions), tmp_path)
         b.actualiser()
         return a, b, m
     return creer
 
 
-def test_risque_plafonne_meme_en_yens(monde):
-    a, b, m = monde(achat("USDJPY", r=50))
+def test_plan_lit_les_deux_strategies(monde):
+    a, b, m = monde(signaux=("XAUUSD", "US500"))
+    b.actualiser(historique=True)
+    p = lire(b.jours(), [])
+    assert {s: e["strategie"] for s, e in p["entrees"].items()} == {"XAUUSD": "Tortues", "US500": "RSI-2"}
+    assert p["entrees"]["XAUUSD"]["stop"] == pytest.approx(BASE["XAUUSD"] * HAUSSE[-20] * .995)
+    assert set(p["suivi"]) == {"XAUUSD", "US500", "BTCUSD", "ETHUSD", "SOLUSD"} and p["suivi"]["XAUUSD"]["pret"] == 1
+
+
+@pytest.mark.parametrize("s,nom", [("GOLD", "Tortues"), ("XAUUSDm", "Tortues"), ("BTCUSD.r", "Tortues"), ("USTEC", "RSI-2"), ("US500.cash", "RSI-2"),
+                                   ("EURUSD", ""), ("XAUEUR", ""), ("WTI", ""), ("TESLA", "")])
+def test_noms_des_courtiers(s, nom):
+    assert strategie(s) == nom
+
+
+def test_risque_plafonne_et_stop(monde):
+    a, b, m = monde(achat("XAUUSD", r=50))
     a.cycle()
     p, = b.positions()
-    assert p.risque == pytest.approx(10, rel=.03)             # 1 % de 1000 $ malgré les 50 % demandés
-    m.fines["USDJPY"] = [(149, 149, 148, 148.2)]
+    assert p.risque == pytest.approx(10, rel=.03) and p.objectif == 0            # 1 % de 1000 $ malgré les 50 % demandés
+    m.fines["XAUUSD"] = [(p.stop * 1.01, p.stop * 1.5, p.stop * .99, p.stop)]     # sans objectif, une forte hausse ne ferme rien
     b.actualiser()
-    assert not b.positions() and b.capital() == pytest.approx(990, abs=.5)
-
-
-def test_objectif_vente_et_ordre_stop_avant_objectif(monde):
-    a, b, m = monde(achat("EURUSD", sens=-1))
-    a.cycle()
-    m.fines["EURUSD"] = [(1.10, 1.2, 1.0, 1.1)]               # touche les deux : on compte la perte
-    b.actualiser()
-    assert b.clos()[0]["raison"] == "stop" and b.clos()[0]["gain"] < 0
-    a.cerveau = IA(achat("GBPUSD", sens=-1)); m.fines = {}
-    a.cycle(); m.fines["GBPUSD"] = [(1.29, 1.291, 1.27, 1.27)]; b.actualiser()
-    assert b.clos()[1]["raison"] == "objectif" and b.clos()[1]["gain"] == pytest.approx(19.5, rel=.05)
+    assert b.clos()[0]["raison"] == "stop" and b.capital() == pytest.approx(990, abs=.5)
+    assert "déjà fermé aujourd'hui" in a.cycle()
 
 
 def test_trou_de_prix_execute_au_pire_prix(monde):
-    a, b, m = monde(achat("EURUSD")); a.cycle()
-    m.fines["EURUSD"] = [(1.05, 1.05, 1.04, 1.05)]
+    a, b, m = monde(achat("XAUUSD")); a.cycle(); bas = b.positions()[0].stop * .9
+    m.fines["XAUUSD"] = [(bas, bas, bas, bas)]
     b.actualiser()
-    assert b.clos()[0]["sortie"] < 1.051 and b.clos()[0]["gain"] < -40
+    assert b.clos()[0]["sortie"] < bas and b.clos()[0]["gain"] < -40
 
 
-@pytest.mark.parametrize("change,motif", [
-    ({"stop": 1.2}, "mauvais côté"), ({"stop": None}, "invalide"), ({"stop": float("nan")}, "invalide"), ({"stop": 1.0999}, "ATR"),
-    ({"stop": 0.9, "objectif": 2}, "ATR"), ({"objectif": 1.105}, "minimum 1,5"), ({"risque_pct": -1}, "nul"),
-    ({"symbole": "FAUX"}, "inconnu"), ({"sens": "x"}, "sens")])
-def test_ouvertures_refusees(monde, change, motif):
-    a, b, _ = monde({**achat("EURUSD"), **change})
+@pytest.mark.parametrize("change,motif", [({"symbole": "EURUSD"}, "plan"), ({"symbole": "BTCUSD"}, "plan"), ({"symbole": "FAUX"}, "plan"), ({"symbole": None}, "plan"),
+                                          ({"risque_pct": -1}, "nul"), ({"risque_pct": float("nan")}, "invalide"), ({"risque_pct": None}, "invalide"), ({"type": "fermer"}, "hors du plan")])
+def test_l_ia_ne_sort_pas_du_plan(monde, change, motif):
+    a, b, _ = monde({**achat("XAUUSD"), **change})
     assert "refusé" in (t := a.cycle()) and motif in t and not b.positions()
 
 
 def test_limites_de_portefeuille(monde):
-    a, b, _ = monde(achat("EURUSD"), achat("EURUSD"), achat("GBPUSD"), achat("AUDUSD"), achat("BTCUSD", d=.01), achat("USDJPY"))
+    s = ("XAUUSD", "BTCUSD", "ETHUSD", "SOLUSD", "US500")
+    a, b, _ = monde(achat("XAUUSD"), achat("XAUUSD"), *(achat(x) for x in s[1:]), signaux=s)
     t = a.cycle()
-    assert "déjà une position sur cet actif" in t and "parient sur USD" in t   # AUDUSD : 3e pari contre le dollar
-    assert "risque total" in t
-    assert {p.symbole for p in b.positions()} == {"EURUSD", "GBPUSD", "BTCUSD"}
-    assert sum(p.risque for p in b.positions()) <= 30.5
+    assert "déjà une position sur cet actif" in t and "parient sur CRYPTO" in t and "risque total" in t
+    assert {p.symbole for p in b.positions()} == {"XAUUSD", "BTCUSD", "ETHUSD"} and sum(p.risque for p in b.positions()) <= 30.5
 
 
-def test_vendredi_soir(monde):
-    a, b, _ = monde()
-    f = balayer(b)
-    with pytest.raises(ValueError, match="vendredi"):
-        verifier_ouverture(achat("EURUSD"), b, f, a.r, True)
-    assert verifier_ouverture(achat("BTCUSD"), b, f, a.r, True)[0] == "BTCUSD"
+def test_sorties_et_stops_sans_l_ia(monde):
+    a, b, m = monde(achat("XAUUSD"), achat("US500"), signaux=("XAUUSD", "US500")); a.cycle()
+    assert len(b.positions()) == 2
+    m.jour = {"XAUUSD": np.append(HAUSSE[25:], np.linspace(1.001, 1.02, 25)), "US500": np.append(REPLI[1:], 1.06)}
+    m.prix["XAUUSD"] *= 1.02
+    avant = b.positions()[0].stop
+    class Panne(IA):
+        def decider(self, t): raise RuntimeError("IA en panne")
+    a.cerveau = Panne()
+    with pytest.raises(RuntimeError):
+        a.cycle()
+    p, = b.positions()
+    assert p.symbole == "XAUUSD" and p.stop > avant and b.clos()[0]["symbole"] == "US500" and "RSI-2" in b.clos()[0]["raison"]
+
+
+def test_ia_reveillee_seulement_si_utile(monde):
+    a, b, _ = monde(signaux=()); a.cycle()
+    assert a.cerveau.appels == 1 and "aucun signal" in a.cycle(demande=False) and a.cerveau.appels == 1
+    a.cycle(); assert a.cerveau.appels == 2
 
 
 def test_stop_seulement_vers_le_prix(monde):
-    a, b, _ = monde(achat("EURUSD")); a.cycle(); i = b.positions()[0].id
-    for stop in (1.05, 1.2, None):
+    a, b, _ = monde(achat("XAUUSD")); a.cycle(); p, = b.positions()
+    for stop in (p.stop * .9, BASE["XAUUSD"] * 1.1, None):
         with pytest.raises(ValueError):
-            verifier_stop({"id": i, "stop": stop}, b)
-    a.cerveau = IA({"type": "deplacer_stop", "id": i, "stop": 1.095, "raison": ""}); a.cycle()
-    assert b.positions()[0].stop == 1.095
+            verifier_stop({"id": p.id, "stop": stop}, b)
 
 
 def test_perte_du_jour_et_arret_urgence(monde):
-    a, b, m = monde(achat("EURUSD")); a.cycle()
+    a, b, m = monde(achat("XAUUSD")); a.cycle()
     b.etat["solde"] = 960
     assert "perte maximale du jour" in a.cycle() and not b.positions()
-    b.etat["solde"] = 870; ia = a.cerveau = IA(achat("EURUSD"))
+    b.etat["solde"] = 870; ia = a.cerveau = IA(achat("XAUUSD"))
     assert a.cycle() == "arrêté" and ia.vu == ""                 # l'IA n'est même plus consultée
     b.etat["solde"] = 5000
     assert a.cycle() == "arrêté"
 
 
+def test_sante_de_la_strategie():
+    assert sante([{"gain": 1}] * 10) is None
+    assert sante([{"gain": 30}, {"gain": -10}] * 15) == pytest.approx(3 / 2.5) and sante([{"gain": 10}, {"gain": -10}] * 15) < 1
+
+
+def test_epreuve_ne_voit_pas_l_avenir():
+    j = {"XAUUSD": jours(100 * np.append(HAUSSE, np.linspace(1, 1.3, 60)))}
+    a = rejouer(j); coupe = j["XAUUSD"].index[-20]
+    b = rejouer({"XAUUSD": j["XAUUSD"][:-20]})
+    assert a["courbe"][a["courbe"].index < coupe.normalize()].equals(b["courbe"]) and a["final"] > 1000
+    j["XAUUSD"].iloc[-1, :4] = 50.                               # effondrement : sorti au prix d'ouverture, pas au stop
+    x = rejouer(j); assert x["liste"][0]["R"] < 0 and x["trades"] == 1
+
+
 def test_reprise_apres_redemarrage_et_tableau(monde, tmp_path):
-    a, b, m = monde(achat("EURUSD")); a.cycle()
-    assert Simulation(tmp_path, 1, list(BASE), m).etat["positions"][0]["symbole"] == "EURUSD"
+    a, b, m = monde(achat("XAUUSD")); a.cycle()
+    assert Simulation(tmp_path, 1, list(BASE), m).etat["positions"][0]["symbole"] == "XAUUSD"
     page = (tmp_path / "tableau.html").read_text()
     assert "&lt;b&gt;x" in page and "<b>x" not in page
-    assert "EURUSD" in rediger(a.r, b, balayer(b)) and "id 1" in rediger(a.r, b, balayer(b))
+    assert "XAUUSD : achat, stratégie Tortues" in a.cerveau.vu
 
 
 def test_ia_en_panne_ne_touche_a_rien(monde):
@@ -177,7 +217,8 @@ def test_reglages(tmp_path):
 
 class FauxMT5:
     """Les fonctions MT5 utilisées par l'agent."""
-    TIMEFRAME_M15 = TIMEFRAME_M30 = TIMEFRAME_H1 = TIMEFRAME_H4 = TIMEFRAME_D1 = 1
+    TIMEFRAME_M15 = TIMEFRAME_M30 = TIMEFRAME_H1 = TIMEFRAME_H4 = 1
+    TIMEFRAME_D1 = 1440
     ACCOUNT_TRADE_MODE_DEMO, SYMBOL_TRADE_MODE_FULL, POSITION_TYPE_BUY, DEAL_TYPE_BUY, DEAL_ENTRY_OUT = 0, 4, 0, 0, 1
     ORDER_TYPE_BUY, ORDER_TYPE_SELL, ORDER_FILLING_FOK, ORDER_FILLING_IOC, ORDER_FILLING_RETURN, ORDER_TIME_GTC = 0, 1, 0, 1, 2, 0
     TRADE_ACTION_DEAL, TRADE_ACTION_SLTP, TRADE_RETCODE_DONE, TRADE_RETCODE_REQUOTE, TRADE_RETCODE_PRICE_CHANGED = 1, 6, 10009, 1, 2
@@ -194,7 +235,9 @@ class FauxMT5:
                  trade_stops_level=0, point=1e-5, filling_mode=1, trade_mode=4) if s in BASE or s == "GBPJPY.r" else None
     def symbol_info_tick(self, s): return N(time=int(time.time()) + 3 * 3600 - (90000 if s == "EURJPY" else 0), bid=BASE.get(s, 195.0), ask=BASE.get(s, 195.0) * 1.0001)
     def copy_rates_from_pos(self, s, tf, d, n):
-        df = Marche()(s if s in BASE else "USDJPY", "60m", "")[0]
+        m = Marche(); m.jour = {"XAUUSD": HAUSSE}
+        df = m(s if s in BASE else "USDJPY", "1d" if tf == 1440 else "60m", "")[0]
+        df = pd.concat([df, df.iloc[-1:]])                      # MT5 donne aussi la bougie en cours
         return pd.DataFrame({"time": [int(t.timestamp()) + 3 * 3600 for t in df.index], **{k: df[k].values for k in ("open", "high", "low", "close")}, "tick_volume": 1}).to_records(index=False)
     def positions_get(self, symbol): return [p for p in self.pos if p.symbol == symbol]
     def order_calc_margin(self, k, s, v, p): return v * 1000
@@ -217,15 +260,13 @@ def test_mt5_parcours_complet(tmp_path):
     mt = FauxMT5()
     mt.pos.append(N(ticket=1, magic=0, type=0, volume=1, price_open=1.3, sl=0, tp=0, time=0, profit=0, symbol="GBPUSD"))  # trade manuel
     b = MetaTrader(MT5Config(symbol="EURUSD"), mt5_module=mt)
-    a = Agent(Reglages(mode="mt5"), b, IA(achat("EURUSD")), tmp_path)
+    a = Agent(Reglages(mode="mt5"), b, IA(achat("XAUUSD")), tmp_path)
     b.connecter()
-    assert set(b.symboles()) == {"EURUSD", "GBPUSD", "USDJPY", "BTCUSD", "AUDUSD", "GBPJPY.r"}   # paires masquées ajoutées, marché fermé exclu
+    assert set(b.symboles()) == set(BASE) - {"EURJPY"} | {"GBPJPY.r"}   # paires masquées ajoutées, marché fermé exclu
     assert "capital trop petit" in a.cycle() and not mt.ordres   # le lot minimum dépasserait 1 % de risque
-    mt.capital = 5000.0
+    mt.capital = 5e7
     a.cycle()
     p, = b.positions()
-    assert p.volume == .01 * round(p.volume / .01) and 0 < p.risque <= 50 and mt.ordres[0]["sl"] > 0
-    a.cerveau = IA({"type": "deplacer_stop", "id": 7, "stop": 1.095, "raison": ""}); a.cycle()
-    assert b.positions()[0].stop == 1.095
-    a.cerveau = IA({"type": "fermer", "id": 7, "raison": ""}, {"type": "fermer", "id": 1, "raison": ""})
-    assert "position inconnue" in a.cycle() and [p.ticket for p in mt.pos] == [1]
+    assert p.symbole == "XAUUSD" and 0 < p.risque <= 5e5 and mt.ordres[0]["sl"] > 0 and mt.ordres[0]["tp"] == 0
+    a._tout_fermer("test")
+    assert [p.ticket for p in mt.pos] == [1]
