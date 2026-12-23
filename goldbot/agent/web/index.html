@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Pieuvre de trading</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Pieuvre</h1>
+  <p id="etat" role="status">Connexion…</p>
+  <label>Compte<select id="compte"><option value="simulation">Fictif</option><option value="mt5">MetaTrader 5</option></select></label>
+  <label>Cerveau<select id="ia"></select></label>
+  <button id="analyser">Analyser maintenant</button>
+  <button id="marche" class="fort">Démarrer</button>
+</header>
+
+<main>
+  <section id="argent" aria-label="Argent">
+    <p class="petit" id="courtier"></p>
+    <h2>Capital</h2>
+    <p id="capital">–</p>
+    <p id="jour"></p>
+    <canvas id="courbe" role="img" aria-label="Courbe du capital"></canvas>
+    <h2>Trades fermés</h2>
+    <div class="balance">
+      <p>Gains<strong id="gains" class="gain">–</strong></p>
+      <div class="barre"><i id="bGains"></i></div>
+      <p>Pertes<strong id="pertes" class="perte">–</strong></p>
+      <div class="barre"><i id="bPertes"></i></div>
+    </div>
+    <p id="bilan" class="petit"></p>
+    <h2>Derniers résultats</h2>
+    <ul id="clos"></ul>
+  </section>
+
+  <section id="mer" aria-label="Marché">
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <p id="secours" hidden>La 3D n'est pas disponible dans ce navigateur. Tout le reste fonctionne.</p>
+    <div id="fiche" hidden></div>
+    <div id="forces" role="group" aria-label="Force des devises sur 5 jours"></div>
+  </section>
+
+  <section id="trades" aria-label="Positions et ordres">
+    <h2>Positions ouvertes <span id="latent"></span></h2>
+    <ul id="positions"></ul>
+    <button id="toutFermer" class="danger" hidden>Tout fermer</button>
+    <h2>Ce que pense l'IA</h2>
+    <p id="pensee"></p>
+    <h2>Ordres envoyés</h2>
+    <ul id="ordres"></ul>
+  </section>
+</main>
+<div id="avis" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

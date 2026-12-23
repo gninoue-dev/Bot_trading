@@ -68,6 +68,7 @@ class Cerveau:
         self.nom, self.delai = ia, delai
         modele = modele or MODELES.get(ia, "")
         self.commande: list[str] = []
+        self.processus: subprocess.Popen | None = None
         for mot in commande or COMMANDES[ia]:
             if mot == "{modele}" and not modele:
                 self.commande.pop()   # l'option -m sans valeur
@@ -81,8 +82,32 @@ class Cerveau:
         # Pas de clé API : l'outil utilise le compte avec lequel tu es connecté
         env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and k != "CLAUDECODE"}
         with tempfile.TemporaryDirectory() as vide:   # dossier vide : l'IA ne voit aucun fichier du projet
-            r = subprocess.run([exe, *self.commande[1:]], input=demande, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=self.delai, cwd=vide, env=env)
-        if r.returncode:
-            raise RuntimeError(f"{self.nom} a échoué : {(r.stderr or r.stdout).strip()[-300:]}")
-        return extraire(r.stdout)
+            p = self.processus = subprocess.Popen([exe, *self._arguments(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=vide, env=env)
+            try:
+                sortie, erreur = p.communicate(demande, timeout=self.delai)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.communicate()
+                raise TimeoutError(f"{self.nom} n'a pas répondu en {self.delai} s") from None
+            finally:
+                self.processus = None
+        if p.returncode:
+            raise RuntimeError(f"{self.nom} a échoué : {(erreur or sortie).strip()[-300:]}")
+        return extraire(sortie)
+
+    def arreter(self) -> None:
+        """Coupe une réflexion en cours."""
+        if p := self.processus:
+            if os.name == "nt":   # sous Windows, l'outil peut être un script qui lance un autre programme
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+            else:
+                p.kill()
+
+    def _arguments(self, exe: str) -> list[str]:
+        """Un script .cmd de Windows abîme les guillemets du schéma : on le retire, il est déjà dans la demande."""
+        a = self.commande[1:]
+        if exe.lower().endswith((".cmd", ".bat")) and "--json-schema" in a:
+            i = a.index("--json-schema")
+            a = a[:i] + a[i + 2:]
+        return a

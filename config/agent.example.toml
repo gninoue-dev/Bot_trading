@@ -20,6 +20,9 @@ baisse_max = 0.12            # -12 % depuis le plus haut : tout est fermé et l'
 symboles = []                # vide = tout le marché (en mt5 : les actifs de « Observation du marché »)
 
 [mt5]
+# Sous Linux, MT5 tourne dans Wine et on lui parle par un pont (voir docs/AGENT_IA.md) :
+# pont = "127.0.0.1:18812"
+# pont_cle = "state/pont.cle"
 magic = 770078               # signature des ordres de l'agent : tes trades manuels ne sont jamais touchés
 
 [notify]

@@ -187,14 +187,14 @@ class FauxMT5:
     def last_error(self): return ""
     def terminal_info(self): return N(trade_allowed=True)
     def account_info(self): return N(trade_mode=2 if self.reel else 0, currency="USD", equity=self.capital, balance=self.capital, margin_free=self.capital)
-    def symbols_get(self, *a): return [N(name=s, visible=s != "AUDUSD") for s in BASE]
+    def symbols_get(self, *a): return [N(name=s, visible=s != "AUDUSD") for s in BASE] + [N(name=n, visible=False) for n in ("GBPJPY.r", "GBPJPY.raw", "TESLA")]
     def symbol_select(self, *a): return True
     def symbol_info(self, s):
         return N(name=s, trade_tick_size=1e-5, trade_tick_value=1.0, volume_min=.01, volume_step=.01, volume_max=50, digits=5,
-                 trade_stops_level=0, point=1e-5, filling_mode=1, trade_mode=4) if s in BASE else None
-    def symbol_info_tick(self, s): return N(time=int(time.time()) + 3 * 3600 - (90000 if s == "EURJPY" else 0), bid=BASE[s], ask=BASE[s] * 1.0001)
+                 trade_stops_level=0, point=1e-5, filling_mode=1, trade_mode=4) if s in BASE or s == "GBPJPY.r" else None
+    def symbol_info_tick(self, s): return N(time=int(time.time()) + 3 * 3600 - (90000 if s == "EURJPY" else 0), bid=BASE.get(s, 195.0), ask=BASE.get(s, 195.0) * 1.0001)
     def copy_rates_from_pos(self, s, tf, d, n):
-        df = Marche()(s, "60m", "")[0]
+        df = Marche()(s if s in BASE else "USDJPY", "60m", "")[0]
         return pd.DataFrame({"time": [int(t.timestamp()) + 3 * 3600 for t in df.index], **{k: df[k].values for k in ("open", "high", "low", "close")}, "tick_volume": 1}).to_records(index=False)
     def positions_get(self, symbol): return [p for p in self.pos if p.symbol == symbol]
     def order_calc_margin(self, k, s, v, p): return v * 1000
@@ -219,7 +219,7 @@ def test_mt5_parcours_complet(tmp_path):
     b = MetaTrader(MT5Config(symbol="EURUSD"), mt5_module=mt)
     a = Agent(Reglages(mode="mt5"), b, IA(achat("EURUSD")), tmp_path)
     b.connecter()
-    assert set(b.symboles()) == {"EURUSD", "GBPUSD", "USDJPY", "BTCUSD"}   # ni masqué, ni fermé
+    assert set(b.symboles()) == {"EURUSD", "GBPUSD", "USDJPY", "BTCUSD", "AUDUSD", "GBPJPY.r"}   # paires masquées ajoutées, marché fermé exclu
     assert "capital trop petit" in a.cycle() and not mt.ordres   # le lot minimum dépasserait 1 % de risque
     mt.capital = 5000.0
     a.cycle()

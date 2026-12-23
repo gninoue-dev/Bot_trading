@@ -22,3 +22,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["goldbot*"]
+
+[tool.setuptools.package-data]
+"goldbot.agent" = ["web/*"]

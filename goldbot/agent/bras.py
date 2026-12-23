@@ -39,6 +39,7 @@ class Simulation:
     """Compte fictif en dollars. Aucun ordre n'est envoyé nulle part."""
     parallele = True
     monnaie = "USD"
+    rythme = 90          # secondes entre deux relevés de prix
 
     def __init__(self, dossier: Path, capital: float, symboles: list[str] | None = None, source=yahoo):
         self.chemin = dossier / "compte.json"
@@ -91,6 +92,9 @@ class Simulation:
                         if x["id"] == p.id:
                             x["ouvert"] = max(x["ouvert"], (df.index[-1] + pd.Timedelta("5min")).isoformat())
         self._sauver()
+
+    def courtier(self) -> dict:
+        return {"nom": "Compte fictif", "type": "simulation", "serveur": "Prix réels, argent fictif", "numero": ""}
 
     def symboles(self) -> list[str]:
         limite = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=1)
@@ -181,17 +185,27 @@ class Simulation:
 
 class MetaTrader:
     """Compte MetaTrader 5 (Windows, terminal ouvert). Seuls les trades de l'agent sont touchés."""
+    rythme = 5
     parallele = False   # la bibliothèque MT5 ne supporte pas plusieurs appels à la fois
 
     def __init__(self, cfg, symboles: list[str] | None = None, reel: bool = False, mt5_module=None):
         from ..broker.mt5 import MT5Broker
         self.cfg, self.choix, self.reel = cfg, symboles or [], reel
-        self.premier = MT5Broker(cfg, mt5_module)
+        if mt5_module is None and cfg.pont:
+            from .pont_mt5 import Pont
+            mt5_module = Pont(cfg.pont, cfg.pont_cle)
+        try:
+            self.premier = MT5Broker(cfg, mt5_module)
+        except ModuleNotFoundError:
+            raise ConnectionError("MetaTrader 5 n'est pas joignable depuis ce PC. Lance le bot sous Windows, "
+                                  "ou installe le pont Linux (docs/AGENT_IA.md).") from None
         self.mt5 = self.premier.mt5
         self.brokers: dict = {}
 
     def connecter(self) -> None:
         from ..broker.mt5 import MT5Broker
+        # Aucun actif n'est obligatoire : l'ancien bot, lui, exigeait l'or
+        self.premier._detect_symbol = lambda: next(iter(self._noms()), "EURUSD")
         self.premier.connect()
         c = self.mt5.account_info()
         if c.trade_mode != self.mt5.ACCOUNT_TRADE_MODE_DEMO and not self.reel:
@@ -199,16 +213,32 @@ class MetaTrader:
             raise PermissionError("Ce compte MT5 n'est pas un compte démo. L'agent refuse d'y trader "
                                   "tant que compte_reel = true n'est pas écrit dans config/agent.toml.")
         self.monnaie = str(c.currency)
-        # Les actifs demandés, sinon tous ceux affichés dans « Observation du marché »
-        noms = self.choix or [s.name for s in self.mt5.symbols_get() if s.visible]
+        self.compte = {"nom": str(getattr(c, "company", "") or "MetaTrader 5"), "serveur": str(getattr(c, "server", "")),
+                       "type": "démo" if c.trade_mode == self.mt5.ACCOUNT_TRADE_MODE_DEMO else "réel",
+                       "numero": "…" + str(getattr(c, "login", ""))[-3:]}
+        noms = self.choix or self._noms()
         self.brokers = {}
         for n in noms:
             if self.mt5.symbol_select(n, True):
                 self.brokers[n] = MT5Broker(replace(self.cfg, symbol=n), self.mt5)
         self.actualiser()
 
+    def _noms(self) -> list[str]:
+        """Tout le marché : les actifs affichés dans MT5, plus chaque paire de devises, métal, indice ou crypto
+        que le courtier propose sous un nom proche (EURUSD, EURUSDm, EURUSD.r…)."""
+        tous = [(s.name, s.visible) for s in self.mt5.symbols_get() or ()]
+        noms = [n for n, visible in tous if visible]
+        for base in YAHOO:
+            if not any(n.upper().startswith(base) for n in noms):
+                proches = [n for n, _ in tous if n.upper().startswith(base)]
+                noms += [min(proches, key=len)] if proches else []
+        return noms
+
     def deconnecter(self) -> None:
         self.mt5.shutdown()
+
+    def courtier(self) -> dict:
+        return self.compte
 
     def actualiser(self, historique: bool = False) -> None:
         self.ticks = {n: t for n in self.brokers if (t := self.mt5.symbol_info_tick(n)) and t.time and t.bid > 0}

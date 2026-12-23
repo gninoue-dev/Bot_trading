@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import socket
+import threading
 import time
+from collections import deque
 from pathlib import Path
 
 from ..config import ROOT
@@ -16,7 +18,7 @@ from .cerveau import SCHEMA, Cerveau
 from .controle import verifier_ouverture, verifier_stop
 from .marche import balayer
 from .reglages import Reglages
-from .tableau import ecrire
+from .tableau import ecrire, journal
 
 log = logging.getLogger("goldbot")
 
@@ -64,6 +66,16 @@ def rediger(r: Reglages, bras, fiches: dict) -> str:
     return "\n".join(t)
 
 
+def verrouiller() -> socket.socket:
+    """Empêche deux agents de gérer le même compte."""
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", 47707))
+    except OSError:
+        raise SystemExit("Un agent tourne déjà sur ce PC.") from None
+    return s
+
+
 class Agent:
     def __init__(self, r: Reglages, bras=None, cerveau=None, dossier: Path | None = None):
         self.r = r
@@ -74,19 +86,35 @@ class Agent:
         self.garde = RiskGuard(r.garde(), self.dossier / "risque.json")
         self.notify = Notifier(r.notify)
         self.journal = self.dossier / "journal.jsonl"
+        self.ordres = deque((n for n in journal(self.journal) if "ordre" in n), maxlen=40)
+        self.fiches: dict = {}
+        self.annuler = False
+        self.suivre = lambda phase: None    # l'interface s'y branche pour montrer ce que fait l'agent
+        self.pendant = lambda: None         # appelé pendant que l'IA réfléchit : freins et commandes restent actifs
 
     def _dire(self, texte: str) -> None:
         log.info(texte)
         self.notify.send(texte)
 
-    def _noter(self, **d) -> None:
+    def _noter(self, **d) -> dict:
         self.dossier.mkdir(parents=True, exist_ok=True)
+        note = {"date": maintenant().isoformat(timespec="seconds"), **d}
         with self.journal.open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"date": maintenant().isoformat(timespec="seconds"), **d}, ensure_ascii=False) + "\n")
+            f.write(json.dumps(note, ensure_ascii=False) + "\n")
+        return note
+
+    def _ordre(self, texte: str, res) -> None:
+        """Garde la trace de chaque ordre envoyé au compte, avec la réponse du courtier."""
+        self.ordres.append(self._noter(ordre=texte, ok=res.ok, ticket=res.ticket, reponse=res.message))
+
+    def fermer(self, p, raison: str):
+        res = self.bras.fermer(p.id, raison)
+        self._ordre(f"Fermer {p.symbole} {p.profit:+.2f}", res)
+        return res
 
     def _tout_fermer(self, raison: str) -> None:
         for p in self.bras.positions():
-            res = self.bras.fermer(p.id, raison)
+            res = self.fermer(p, raison)
             self._dire(f"{'Fermé' if res.ok else 'ÉCHEC de fermeture'} {p.symbole} ({raison}) {p.profit:+.2f} {'' if res.ok else res.message}")
 
     def freins(self) -> str:
@@ -102,16 +130,43 @@ class Agent:
             return "perte maximale du jour atteinte, reprise demain"
         return ""
 
+    def _penser(self, demande: str) -> dict:
+        """Interroge l'IA sans bloquer le reste : on peut toujours fermer une position ou tout arrêter."""
+        boite: list = []
+
+        def travail() -> None:
+            try:
+                boite.append(self.cerveau.decider(demande))
+            except Exception as e:  # noqa: BLE001 - relancée dans le fil principal
+                boite.append(e)
+        t = threading.Thread(target=travail, daemon=True)
+        t.start()
+        while t.is_alive() and not self.annuler:
+            t.join(0.5)
+            self.pendant()
+        if self.annuler:
+            getattr(self.cerveau, "arreter", lambda: None)()
+            return {}
+        if isinstance(boite[0], Exception):
+            raise boite[0]
+        return boite[0]
+
     def cycle(self) -> str:
+        self.annuler = False
+        self.suivre("balayage")
         self.bras.actualiser(historique=True)
         if bloque := self.freins():
             self._noter(capital=self.bras.capital(), blocage=bloque)
             ecrire(self)
             return bloque
-        fiches = balayer(self.bras)
+        fiches = self.fiches = balayer(self.bras)
         if not fiches:
             return "marchés fermés"
-        decision = self.cerveau.decider(rediger(self.r, self.bras, fiches))
+        self.suivre("réflexion")
+        decision = self._penser(rediger(self.r, self.bras, fiches))
+        if self.annuler:
+            return "analyse annulée"
+        self.suivre("ordres")
         self.bras.actualiser()   # l'IA a réfléchi : on contrôle avec les prix du moment
         resultats = []
         if bloque := self.freins():
@@ -139,7 +194,7 @@ class Agent:
                 p = next((p for p in self.bras.positions() if p.id == a.get("id")), None)
                 if p is None:
                     raise ValueError("position inconnue")
-                res = self.bras.fermer(p.id, "décision de l'IA")
+                res = self.fermer(p, "décision de l'IA")
                 nom = f"fermeture {p.symbole} {p.profit:+.2f}"
             elif a.get("type") == "deplacer_stop":
                 res = self.bras.deplacer_stop(*verifier_stop(a, self.bras))
@@ -149,16 +204,14 @@ class Agent:
             texte = f"refusé : {nom} ({e})"
             log.info(texte)
             return texte
+        if a["type"] != "fermer":
+            self._ordre(nom, res)
         texte = f"{nom} : {raison}" if res.ok else f"ordre rejeté : {nom} ({res.message})"
         self._dire(texte)
         return texte
 
     def tourner(self) -> None:
-        verrou = socket.socket()   # empêche deux agents de gérer le même compte
-        try:
-            verrou.bind(("127.0.0.1", 47707))
-        except OSError:
-            raise SystemExit("Un agent tourne déjà sur ce PC.") from None
+        verrou = verrouiller()  # noqa: F841 - gardé ouvert tant que l'agent tourne
         self._dire(f"Agent démarré : cerveau {self.cerveau.nom}, compte {self.r.mode}, une analyse toutes les {self.r.minutes} min")
         prochaine, connecte = 0.0, False
         while True:

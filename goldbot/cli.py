@@ -5,7 +5,7 @@
   goldbot fetch --source mt5 --tf H4                         → télécharge l'historique de TON broker
   goldbot run                                                → lance le bot (mode du config.toml)
   goldbot check                                              → diagnostic du compte (capital suffisant ? compte cent ?)
-  goldbot agent scan | une-fois | tourner | statut | reprendre → agent IA sur tout le marché
+  goldbot agent interface | scan | une-fois | tourner | statut | reprendre → agent IA sur tout le marché
   goldbot status | reset                                     → état des garde-fous / redémarrage après arrêt
   Petit compte (compte cent) : goldbot --config config/petit_compte.example.toml backtest --tf H1 --capital 1000
 """
@@ -150,11 +150,15 @@ def cmd_agent(args) -> None:
         print("Arrêt d'urgence levé. Relance avec : goldbot agent tourner")
         return
     setup_logging()
-    if r.mode == "mt5" and r.compte_reel and args.quoi in ("une-fois", "tourner"):
+    if r.mode == "mt5" and r.compte_reel and args.quoi in ("une-fois", "tourner", "interface"):
         print("⚠️  COMPTE RÉEL : l'IA va passer de vrais ordres avec ton argent. Tu peux tout perdre.")
         if input("Tape OUI pour confirmer : ").strip().upper() != "OUI":
             print("Annulé.")
             return
+    if args.quoi == "interface":
+        from .agent.interface import servir
+        servir(agent, ouvrir=not args.sans_navigateur)
+        return
     if args.quoi == "tourner":
         agent.tourner()
         return
@@ -172,6 +176,9 @@ def cmd_agent(args) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    for flux in (sys.stdout, sys.stderr):   # une console Windows ancienne ne doit pas planter sur un accent
+        if hasattr(flux, "reconfigure"):
+            flux.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(prog="goldbot", description="Bot de trading sur l'or (XAUUSD)")
     ap.add_argument("--config", default=None, help="chemin du config.toml")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -204,7 +211,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("reset").set_defaults(fn=cmd_reset)
 
     p = sub.add_parser("agent", help="agent IA sur tout le marché")
-    p.add_argument("quoi", choices=["scan", "une-fois", "tourner", "statut", "reprendre"])
+    p.add_argument("quoi", choices=["interface", "scan", "une-fois", "tourner", "statut", "reprendre"])
+    p.add_argument("--sans-navigateur", action="store_true", help="n'ouvre pas la page toute seule")
     p.set_defaults(fn=cmd_agent)
 
     args = ap.parse_args(argv)

@@ -10,10 +10,24 @@ prix de tout le marché → fiches techniques → IA → contrôle → compte si
 
 > **Aucun bot ne peut faire grimper un compte indéfiniment.** Une IA peut se tromper, plusieurs fois de suite. Elle n'a pas pu être testée sur le passé : elle connaît déjà l'histoire des marchés, le résultat serait faussé. La seule preuve valable est une longue période en simulation puis en démo. Ne risque que l'argent que tu peux perdre.
 
+## L'interface
+
+Linux : `./lancer.sh`. Windows : double-clic sur `lancer.bat`. La première fois, le lanceur installe ce qu'il faut (Python 3.11 ou plus requis), puis la page s'ouvre sur `http://127.0.0.1:8777`. Elle n'est visible que depuis ce PC.
+
+![La pieuvre et les devises](pieuvre.png)
+
+- **La pieuvre** parcourt le marché avec ses tentacules pendant une analyse. Ensuite, deux tentacules tiennent chaque position, une par devise : vert si elle gagne, corail si elle perd.
+- **Les pièces** montent ou descendent selon leur variation moyenne sur 5 jours. Clique sur une pièce pour voir ses paires.
+- **À gauche**, le capital, les gains et les pertes. **À droite**, les positions, la réflexion de l'IA et les ordres envoyés au courtier.
+- L'agent démarre **en pause**. Fermer une position ou tout arrêter marche aussi pendant que l'IA réfléchit.
+
+Ferme la fenêtre du bot pour l'arrêter. En simulation, les stops touchés entre-temps sont comptés au prochain lancement ; sur MT5, c'est le courtier qui les garde.
+
 ## Commandes
 
 | Commande | Effet |
 |---|---|
+| `goldbot agent interface` | ouvre l'interface |
 | `goldbot agent scan` | affiche tous les actifs ouverts, du plus au moins intéressant |
 | `goldbot agent une-fois` | une analyse complète, avec décisions |
 | `goldbot agent tourner` | tourne sans arrêt : une analyse par heure, freins vérifiés toutes les 5 minutes |
@@ -50,7 +64,18 @@ Un trou de prix (week-end, annonce) peut dépasser un stop : la perte peut alors
 
 ## Passer sur MetaTrader 5
 
-Sous Windows, avec le terminal ouvert : `mode = "mt5"`. L'agent travaille sur les actifs affichés dans « Observation du marché » et ne touche jamais tes trades manuels.
+Dans l'interface, choisis **Compte : MetaTrader 5**, ou écris `mode = "mt5"` dans les réglages. L'agent prend toutes les paires de devises, métaux, indices et cryptos que ton courtier propose, et ne touche jamais tes trades manuels.
+
+**Windows** : ouvre MetaTrader 5, connecte-toi à ton compte démo et active « Algo Trading ». C'est tout.
+
+**Linux** : MetaTrader 5 n'a pas de version Linux, il tourne dans Wine et le bot lui parle par un pont. Prévois environ 5 Go libres.
+
+1. Installe Wine et MetaTrader 5 (script officiel : <https://www.metatrader5.com/en/terminal/help/start_advanced/install_linux>), puis connecte ton compte démo et active « Algo Trading ».
+2. Installe le Python de Windows (<https://www.python.org/downloads/windows/>) dans le même Wine, puis : `wine python -m pip install MetaTrader5`
+3. À chaque session, depuis le dossier du bot : `wine python goldbot/agent/pont_mt5.py state/pont.cle`
+4. Dans `config/agent.toml`, section `[mt5]` : `pont = "127.0.0.1:18812"` et `pont_cle = "state/pont.cle"`
+
+Le pont a été testé avec un faux terminal, pas encore avec un vrai MetaTrader sous Wine.
 
 Il refuse tout compte qui n'est pas démo. Le compte réel demande `compte_reel = true` dans `config/agent.toml`, puis une confirmation au lancement : cette décision n'appartient qu'à toi. Avec un petit capital, beaucoup de trades seront refusés, car le lot minimum risquerait plus de 1 %.
 

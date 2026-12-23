@@ -1,26 +1,23 @@
-<p align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=170&color=0:1d1d1f,60:7a5c12,100:d4a017&text=GoldBot&fontColor=ffffff&fontSize=52&fontAlignY=38&desc=Bot%20de%20trading%20sur%20l'or%20(XAUUSD)%20%C2%B7%20MetaTrader%205&descAlignY=60&descSize=17" alt="GoldBot"/>
-</p>
+# Pieuvre, agent de trading IA
 
-<p align="center">
-  <img src="https://img.shields.io/badge/actif-XAUUSD-d4a017"/>
-  <img src="https://img.shields.io/badge/plateforme-MetaTrader%205-1f6feb"/>
-  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white"/>
-  <img src="https://img.shields.io/badge/tests-42%20%E2%9C%93-2EA043"/>
-  <img src="https://img.shields.io/badge/priorit%C3%A9-prot%C3%A9ger%20le%20capital-9b2226"/>
-</p>
+![Interface : une pieuvre au milieu des devises](docs/pieuvre.png)
 
-**GoldBot** trade uniquement l'or, sur MetaTrader 5 (développé pour HFM, compatible avec tout broker MT5). Il suit une seule stratégie, choisie parce qu'elle a **survécu aux tests honnêtes**. Les garde-fous de risque passent **avant** la stratégie.
+*Capture de démonstration : trades et gains inventés.*
+
+Une IA au choix analyse **28 paires de devises, l'or, l'argent, le pétrole, les indices et les cryptos**, puis décide de ses trades. Une interface 3D montre ce qu'elle fait, les gains et les pertes. Le compte est fictif par défaut, ou relié à **MetaTrader 5**. Pour **Linux et Windows**.
 
 > ⚠️ **Avertissement.** Le trading comporte un risque réel de perte en capital. Aucun bot ne garantit des gains, et les performances passées ne préjugent pas des performances futures. Utilise d'abord le mode papier, puis un compte démo, et ne risque que de l'argent que tu peux te permettre de perdre.
 
 ---
 
-## 🤖 Nouveau : l'agent IA
+## 🤖 Démarrer
+
+Linux : `./lancer.sh`. Windows : double-clic sur `lancer.bat`.
 
 Une IA (Claude, DeepSeek, Gemini, ChatGPT ou un modèle local, **sans clé API**) parcourt les devises, l'or, les indices et les cryptos, puis décide elle-même d'ouvrir, de fermer ou de protéger ses positions. Des freins codés en dur limitent les pertes. Par défaut, le compte est **simulé** aux vrais prix.
 
 ```bash
+goldbot agent interface  # la page 3D
 goldbot agent scan       # le marché en un coup d'œil
 goldbot agent une-fois   # une analyse complète
 goldbot agent tourner    # en continu

@@ -1,0 +1,4 @@
+*.bat text eol=crlf
+*.sh text eol=lf
+*.min.js binary
+*.woff2 binary

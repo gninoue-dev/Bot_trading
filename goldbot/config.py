@@ -18,6 +18,8 @@ class MT5Config:
     symbol: str = ""
     magic: int = 770077
     deviation_points: int = 30
+    pont: str = ""              # Linux : adresse du pont vers MT5 sous Wine, ex. 127.0.0.1:18812
+    pont_cle: str = ""          # fichier de la clé créée par le pont
 
 
 @dataclass
