@@ -6,13 +6,27 @@
   <img src="https://img.shields.io/badge/actif-XAUUSD-d4a017"/>
   <img src="https://img.shields.io/badge/plateforme-MetaTrader%205-1f6feb"/>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white"/>
-  <img src="https://img.shields.io/badge/tests-19%20%E2%9C%93-2EA043"/>
+  <img src="https://img.shields.io/badge/tests-42%20%E2%9C%93-2EA043"/>
   <img src="https://img.shields.io/badge/priorit%C3%A9-prot%C3%A9ger%20le%20capital-9b2226"/>
 </p>
 
 **GoldBot** trade uniquement l'or, sur MetaTrader 5 (développé pour HFM, compatible avec tout broker MT5). Il suit une seule stratégie, choisie parce qu'elle a **survécu aux tests honnêtes**. Les garde-fous de risque passent **avant** la stratégie.
 
 > ⚠️ **Avertissement.** Le trading comporte un risque réel de perte en capital. Aucun bot ne garantit des gains, et les performances passées ne préjugent pas des performances futures. Utilise d'abord le mode papier, puis un compte démo, et ne risque que de l'argent que tu peux te permettre de perdre.
+
+---
+
+## 🤖 Nouveau : l'agent IA
+
+Une IA (Claude, DeepSeek, Gemini, ChatGPT ou un modèle local, **sans clé API**) parcourt les devises, l'or, les indices et les cryptos, puis décide elle-même d'ouvrir, de fermer ou de protéger ses positions. Des freins codés en dur limitent les pertes. Par défaut, le compte est **simulé** aux vrais prix.
+
+```bash
+goldbot agent scan       # le marché en un coup d'œil
+goldbot agent une-fois   # une analyse complète
+goldbot agent tourner    # en continu
+```
+
+Fonctionnement, freins et limites : [`docs/AGENT_IA.md`](docs/AGENT_IA.md). La suite de cette page décrit l'ancien bot sur l'or, à règles fixes, toujours disponible. **Ses résultats ne sont pas ceux de l'agent IA.**
 
 ---
 

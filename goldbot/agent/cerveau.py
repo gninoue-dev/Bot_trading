@@ -1,0 +1,88 @@
+"""Le cerveau : n'importe quelle IA qui se lance dans un terminal, avec son propre abonnement et sans clé API.
+
+L'IA reçoit un texte sur son entrée et répond par un objet JSON. Elle n'a aucun outil : elle ne touche jamais
+au compte directement, elle propose, et controle.py vérifie chaque proposition.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+
+SCHEMA = {
+    "type": "object", "required": ["analyse", "actions"], "additionalProperties": False,
+    "properties": {
+        "analyse": {"type": "string"},
+        "actions": {"type": "array", "items": {
+            "type": "object", "required": ["type", "raison"], "additionalProperties": False,
+            "properties": {
+                "type": {"type": "string", "enum": ["ouvrir", "fermer", "deplacer_stop"]},
+                "symbole": {"type": "string"}, "sens": {"type": "string", "enum": ["achat", "vente"]},
+                "stop": {"type": "number"}, "objectif": {"type": "number"}, "risque_pct": {"type": "number"},
+                "id": {"type": "integer"}, "raison": {"type": "string"}}}}}}
+
+# {modele} est retiré avec son option quand aucun modèle n'est choisi
+COMMANDES = {
+    "claude": ["claude", "-p", "--output-format", "json", "--tools", "", "--setting-sources", "", "--strict-mcp-config",
+               "--no-session-persistence", "--json-schema", json.dumps(SCHEMA), "--model", "{modele}"],
+    "gemini": ["gemini", "--output-format", "json", "-m", "{modele}"],
+    "chatgpt": ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "{modele}", "-"],
+    "opencode": ["opencode", "run", "-m", "{modele}"],
+    "deepseek": ["opencode", "run", "-m", "{modele}"],
+    "local": ["ollama", "run", "{modele}"],
+}
+MODELES = {"deepseek": "opencode/deepseek-v4.1-flash-free", "local": "deepseek-r1"}
+
+
+def extraire(texte: str) -> dict:
+    """Dernier objet JSON contenant « actions », même entouré de texte ou dans l'enveloppe d'un outil."""
+    lecteur, trouve, i = json.JSONDecoder(), None, 0
+    while (i := texte.find("{", i)) >= 0:
+        try:
+            o, i = lecteur.raw_decode(texte, i)
+        except json.JSONDecodeError:
+            i += 1
+            continue
+        if isinstance(o, dict):
+            if isinstance(o.get("actions"), list):
+                trouve = o
+            else:
+                for cle in ("structured_output", "result", "response"):
+                    v = o.get(cle)
+                    if isinstance(v, dict) and isinstance(v.get("actions"), list):
+                        return v
+                    if isinstance(v, str) and '"actions"' in v:
+                        return extraire(v)
+    if trouve is None:
+        raise ValueError("l'IA n'a pas répondu avec le JSON demandé")
+    return trouve
+
+
+class Cerveau:
+    def __init__(self, ia: str = "claude", modele: str = "", commande: list[str] | None = None, delai: int = 300):
+        if not commande and ia not in COMMANDES:
+            raise ValueError(f"IA inconnue : {ia}. Choix : {', '.join(COMMANDES)}, ou écris ta propre commande.")
+        self.nom, self.delai = ia, delai
+        modele = modele or MODELES.get(ia, "")
+        self.commande: list[str] = []
+        for mot in commande or COMMANDES[ia]:
+            if mot == "{modele}" and not modele:
+                self.commande.pop()   # l'option -m sans valeur
+            else:
+                self.commande.append(mot.replace("{modele}", modele))
+
+    def decider(self, demande: str) -> dict:
+        exe = shutil.which(self.commande[0])
+        if not exe:
+            raise FileNotFoundError(f"« {self.commande[0]} » n'est pas installé sur ce PC")
+        # Pas de clé API : l'outil utilise le compte avec lequel tu es connecté
+        env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and k != "CLAUDECODE"}
+        with tempfile.TemporaryDirectory() as vide:   # dossier vide : l'IA ne voit aucun fichier du projet
+            r = subprocess.run([exe, *self.commande[1:]], input=demande, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=self.delai, cwd=vide, env=env)
+        if r.returncode:
+            raise RuntimeError(f"{self.nom} a échoué : {(r.stderr or r.stdout).strip()[-300:]}")
+        return extraire(r.stdout)

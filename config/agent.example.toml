@@ -1,0 +1,27 @@
+# Réglages de l'agent IA. Copie ce fichier en config/agent.toml pour les changer.
+
+mode = "simulation"          # "simulation" : argent fictif aux vrais prix. "mt5" : ton compte MetaTrader 5 (Windows)
+compte_reel = false          # en mode mt5, un compte qui n'est pas démo est refusé tant que c'est false
+capital_simulation = 1000.0
+minutes = 60                 # temps entre deux analyses (chaque analyse consomme ton abonnement IA)
+
+# Le cerveau : claude, deepseek (gratuit, par opencode), gemini, chatgpt, opencode, local (Ollama)
+ia = "claude"
+modele = ""                  # vide = modèle par défaut de l'outil
+# commande = ["mon-ia", "--option"]   # toute autre IA : elle lit la demande sur son entrée et répond en JSON
+
+# Les freins. L'IA ne peut pas les dépasser.
+risque_max = 0.01            # 1 % du capital par trade
+risque_total_max = 0.03      # 3 % toutes positions réunies
+positions_max = 4
+perte_jour_max = 0.03        # -3 % dans la journée : tout est fermé jusqu'à demain
+baisse_max = 0.12            # -12 % depuis le plus haut : tout est fermé et l'agent s'arrête
+
+symboles = []                # vide = tout le marché (en mt5 : les actifs de « Observation du marché »)
+
+[mt5]
+magic = 770078               # signature des ordres de l'agent : tes trades manuels ne sont jamais touchés
+
+[notify]
+telegram_token = ""
+telegram_chat_id = ""

@@ -5,6 +5,7 @@
   goldbot fetch --source mt5 --tf H4                         → télécharge l'historique de TON broker
   goldbot run                                                → lance le bot (mode du config.toml)
   goldbot check                                              → diagnostic du compte (capital suffisant ? compte cent ?)
+  goldbot agent scan | une-fois | tourner | statut | reprendre → agent IA sur tout le marché
   goldbot status | reset                                     → état des garde-fous / redémarrage après arrêt
   Petit compte (compte cent) : goldbot --config config/petit_compte.example.toml backtest --tf H1 --capital 1000
 """
@@ -136,6 +137,38 @@ def cmd_reset(args) -> None:
     print("Garde-fous remis à zéro. Relance avec : goldbot run")
 
 
+def cmd_agent(args) -> None:
+    from .agent.agent import Agent
+    from .agent.marche import balayer
+    from .agent.reglages import charger
+    from .agent.tableau import bilan, ecrire
+    from .live import setup_logging
+    r = charger(args.config)
+    agent = Agent(r)
+    if args.quoi == "reprendre":
+        agent.garde.reset()
+        print("Arrêt d'urgence levé. Relance avec : goldbot agent tourner")
+        return
+    setup_logging()
+    if r.mode == "mt5" and r.compte_reel and args.quoi in ("une-fois", "tourner"):
+        print("⚠️  COMPTE RÉEL : l'IA va passer de vrais ordres avec ton argent. Tu peux tout perdre.")
+        if input("Tape OUI pour confirmer : ").strip().upper() != "OUI":
+            print("Annulé.")
+            return
+    if args.quoi == "tourner":
+        agent.tourner()
+        return
+    agent.bras.connecter()
+    if args.quoi == "scan":
+        for s, f in balayer(agent.bras).items():
+            print(f"{s:8} {f['prix']:>12.6g}  tendance {f['tendance']:+d}  force {f['adx_h4']:3.0f}  rsi {f['rsi_h4']:3.0f}  5 j {f['var_5j']:+6.2f} %")
+    elif args.quoi == "une-fois":
+        print(agent.cycle())
+    print(f"Capital : {agent.bras.capital():.2f} {agent.bras.monnaie}. {bilan(agent.bras.clos())}")
+    print(f"Tableau de bord : {ecrire(agent)}")
+    agent.bras.deconnecter()
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="goldbot", description="Bot de trading sur l'or (XAUUSD)")
     ap.add_argument("--config", default=None, help="chemin du config.toml")
@@ -167,6 +200,10 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("check", help="diagnostic : ce compte peut-il trader ?").set_defaults(fn=cmd_check)
     sub.add_parser("status").set_defaults(fn=cmd_status)
     sub.add_parser("reset").set_defaults(fn=cmd_reset)
+
+    p = sub.add_parser("agent", help="agent IA sur tout le marché")
+    p.add_argument("quoi", choices=["scan", "une-fois", "tourner", "statut", "reprendre"])
+    p.set_defaults(fn=cmd_agent)
 
     args = ap.parse_args(argv)
     args.fn(args)
