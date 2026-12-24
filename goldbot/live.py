@@ -1,10 +1,9 @@
-"""Le moteur du bot réel (et du mode papier).
-
-À chaque nouvelle bougie close de l'unité de temps choisie (H4 par défaut) :
-  1. garde-fous : suivi du capital, perte journalière, drawdown max (arrêt total) ;
-  2. gestion des positions du bot : sortie stratégie, stop au prix d'entrée, stop suiveur ;
-  3. éventuelle nouvelle entrée, seulement si tous les garde-fous sont verts.
-Les règles sont EXACTEMENT celles du backtest (même code de stratégie, mêmes calculs de stop).
+"""Le moteur du bot en réel et en mode papier.
+À chaque bougie fermée (H4 au départ) :
+1. on vérifie les limites : capital, perte du jour, chute maximale (arrêt total) ;
+2. on s'occupe des positions : sortie, stop au prix d'entrée, stop qui suit ;
+3. on entre peut-être, seulement si toutes les limites sont bonnes.
+C'est EXACTEMENT le même code de stratégie que le backtest.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ from .strategies import STRATEGIES
 from .strategies.base import Strategy
 
 log = logging.getLogger("goldbot")
-HISTORY_BARS = 1500  # H4 : ~250 jours, assez pour la moyenne 200 jours du filtre de régime
+HISTORY_BARS = 1500  # en H4 ça fait environ 250 jours, assez pour la moyenne 200 jours du filtre
 
 
 def setup_logging(directory: Path = ROOT / "logs") -> None:
@@ -51,7 +50,7 @@ def build_strategy(cfg: Config) -> Strategy:
 
 @dataclass
 class TradeMemory:
-    """Ce que le bot retient de chaque position (survit aux redémarrages)."""
+    """Ce que le bot retient de chaque position, même si on le redémarre."""
     trades: dict[str, dict] = field(default_factory=dict)
 
     @classmethod
@@ -74,9 +73,9 @@ class Engine:
         self.memory = TradeMemory.load(self.memory_path)
         self.notify = notifier or Notifier(cfg.notify)
 
-    # ── une itération ─────────────────────────────────────
+    # Un tour de boucle
     def tick(self) -> str:
-        """Renvoie un court résumé de ce qui s'est passé (pour les logs et les tests)."""
+        """Rend un petit résumé de ce qui s'est passé (pour le journal et les tests)."""
         now = self.broker.now()
         if now.tzinfo is None:
             now = now.replace(tzinfo=timezone.utc)
@@ -100,13 +99,13 @@ class Engine:
             return "historique insuffisant"
         last = str(bars.index[-1])
         if last == self.guard.state.last_bar:
-            return "attente"   # pas de nouvelle bougie close
+            return "attente"   # pas de nouvelle bougie fermée
         sig = self.strategy.signals(bars)
         row = sig.iloc[-1]
         atr_now = float(row["atr"]) if np.isfinite(row["atr"]) else float("nan")
         events = []
 
-        # 1. sorties demandées par la stratégie
+        # 1. les sorties demandées par la stratégie
         for p in mine:
             if (p.direction > 0 and bool(row["exit_long"])) or (p.direction < 0 and bool(row["exit_short"])) \
                     or (self.strategy.management.exit_on_opposite and int(row["signal"]) == -p.direction):
@@ -114,7 +113,7 @@ class Engine:
                     events.append(f"sortie #{p.ticket}")
         mine = self.broker.positions()
 
-        # 2. gestion du stop (breakeven + suiveur), calculée sur les bougies closes depuis l'entrée
+        # 2. le stop (prix d'entrée puis suivi), calculé sur les bougies fermées depuis l'entrée
         for p in mine:
             new_sl = self._managed_stop(p, bars, atr_now)
             if new_sl is not None:
@@ -123,7 +122,7 @@ class Engine:
                     events.append(f"stop #{p.ticket} → {new_sl:.2f}")
                     log.info("Stop ajusté #%s : %.2f → %.2f", p.ticket, p.sl, new_sl)
 
-        # 3. entrée
+        # 3. l'entrée
         signal = int(row["signal"])
         if signal and len(mine) < self.cfg.risk.max_positions and not any(p.direction == signal for p in mine):
             bid, ask = self.broker.bid_ask()
@@ -140,7 +139,7 @@ class Engine:
         log.info("Bougie %s close | capital %.2f | %s", last, equity, summary)
         return summary
 
-    # ── actions ───────────────────────────────────────────
+    # Les actions
     def _enter(self, d: int, sl_dist: float, tp_dist: float, bid: float, ask: float, equity: float, bar: str) -> str:
         spec = self.broker.spec()
         cap = self._min_lot_cap()
@@ -152,7 +151,7 @@ class Engine:
             log.warning("Entrée annulée : %s", msg)
             return "entrée annulée (" + msg + ")"
         price = ask if d > 0 else bid
-        # marge : on n'engage jamais plus qu'une fraction de la marge libre (vital sur un petit compte)
+        # on garde toujours une partie de la marge libre, c'est vital sur un petit compte
         free = self.broker.free_margin() * self.cfg.risk.max_margin_use
         while lots > spec.volume_min and self.broker.margin_required(d, lots, price) > free:
             lots = round(lots - spec.volume_step, 2)
@@ -186,7 +185,7 @@ class Engine:
     def _managed_stop(self, p: Position, bars, atr_now: float) -> float | None:
         m = self.strategy.management
         info = self.memory.trades.get(str(p.ticket))
-        if info is None:   # position inconnue (redémarrage sans mémoire) : on reconstruit le risque initial
+        if info is None:   # on ne connaît pas cette position (redémarrage sans mémoire), du coup on recalcule le risque de départ
             info = {"sl_dist": abs(p.price_open - p.sl) or atr_now, "entry": p.price_open}
             self.memory.trades[str(p.ticket)] = info
             self.memory.save(self.memory_path)
@@ -215,7 +214,7 @@ class Engine:
         return self.cfg.risk.max_risk_pct_min_lot or 1.5 * self.cfg.risk.risk_pct
 
     def diagnose(self) -> tuple[bool, str]:
-        """Le compte peut-il appliquer la stratégie ? Calcule le risque réel au lot minimum avec le stop actuel."""
+        """Est-ce que le compte peut suivre la stratégie ? On calcule le vrai risque au lot minimum avec le stop actuel."""
         spec = self.broker.spec()
         equity = self.broker.equity()
         ccy = self.broker.currency()
@@ -244,7 +243,7 @@ class Engine:
         log.info(text)
         self.notify.send(text)
 
-    # ── boucle ────────────────────────────────────────────
+    # La boucle
     def run_forever(self, poll_seconds: int = 20) -> None:
         self.broker.connect()
         spec = self.broker.spec()

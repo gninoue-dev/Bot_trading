@@ -1,4 +1,4 @@
-"""Les bras et les jambes de l'agent : un compte simulé aux vrais prix, ou MetaTrader 5."""
+"""Les bras et les jambes de l'agent : soit un compte simulé avec les vrais prix, soit MetaTrader 5."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from ..broker.base import OrderResult
 from .marche import LOT_MIN, YAHOO, ecart, en_parallele, yahoo
 from .plan import strategie
 
-LEVIER_MAX = 20   # valeur totale engagée / capital, en simulation
+LEVIER_MAX = 20   # en simulation, tout ce qu'on engage divisé par le capital
 
 
 @dataclass
@@ -29,7 +29,7 @@ class Trade:
     objectif: float
     ouvert: str          # heure UTC ISO
     profit: float = 0.0
-    risque: float = 0.0  # perte si le stop est touché (0 si le stop protège déjà l'entrée)
+    risque: float = 0.0  # ce qu'on perd si le stop est touché (0 si le stop protège déjà l'entrée)
 
 
 def maintenant() -> datetime:
@@ -37,13 +37,13 @@ def maintenant() -> datetime:
 
 
 class Simulation:
-    """Compte fictif en dollars. Aucun ordre n'est envoyé nulle part."""
+    """Un compte fictif en dollars. Aucun ordre ne part nulle part."""
     parallele = True
     monnaie = "USD"
-    rythme = 90          # secondes entre deux relevés de prix
+    rythme = 90          # en secondes, entre deux relevés de prix
 
     def __init__(self, dossier: Path, capital: float, symboles: list[str] | None = None, source=yahoo, lots: float = 1.0):
-        self.lots = {s: v * lots for s, v in LOT_MIN.items() if lots}   # lots minimums : 1 standard, 0,01 compte cent, 0 sans limite
+        self.lots = {s: v * lots for s, v in LOT_MIN.items() if lots}   # le plus petit lot : 1 pour un compte standard, 0,01 pour un compte cent, 0 sans limite
         self.chemin = dossier / "compte.json"
         self.source = source
         self.choix = [s for s in (symboles or YAHOO) if s in YAHOO]
@@ -53,7 +53,7 @@ class Simulation:
         self.quotidien: dict = {}
 
     def recommencer(self, capital: float) -> None:
-        """Nouveau compte fictif. L'ancien est gardé à côté, avec la date."""
+        """Repart avec un nouveau compte fictif. L'ancien est gardé à côté avec la date."""
         if self.chemin.exists():
             self.chemin.rename(self.chemin.with_name(f"compte_{maintenant():%Y%m%d_%H%M%S}.json"))
         self.etat = {"solde": capital, "depart": capital, "suivant": 1, "positions": [], "clos": []}
@@ -64,7 +64,7 @@ class Simulation:
     def deconnecter(self) -> None: ...
 
     def actualiser(self, historique: bool = False) -> None:
-        """Prix du moment. L'historique, plus lourd, n'est repris que pour une analyse."""
+        """Le prix du moment. L'historique est plus lourd, du coup on le reprend seulement pour une analyse."""
         if historique or not self.donnees:
             self.donnees = en_parallele(lambda s: self.source(s, "60m", "3mo"), self.choix)
             self.quotidien = en_parallele(lambda s: self.source(s, "1d", "2y")[0], [s for s in self.choix if strategie(s)])
@@ -78,7 +78,7 @@ class Simulation:
         self._stops()
 
     def _stops(self) -> None:
-        """Rejoue les bougies de 5 minutes depuis le dernier passage. Stop et objectif dans la même bougie : stop."""
+        """Rejoue les bougies de 5 minutes depuis le dernier passage. Si le stop et l'objectif sont dans la même bougie, on compte le stop."""
         ouvertes = self.positions()
         if not ouvertes:
             return
@@ -89,7 +89,7 @@ class Simulation:
                 continue
             demi = ecart(p.symbole) / 2
             for _, b in df[df.index >= pd.Timestamp(p.ouvert)].iterrows():
-                # un achat se ferme au prix de vente (bid), une vente au prix d'achat (ask)
+                # un achat se ferme au bid et une vente au ask, comme chez un vrai courtier
                 o, h, l = (float(b[k]) * (1 - p.sens * demi) for k in ("open", "high", "low"))
                 if (l <= p.stop) if p.sens > 0 else (h >= p.stop):
                     self._clore(p, min(o, p.stop) if p.sens > 0 else max(o, p.stop), "stop")
@@ -98,7 +98,7 @@ class Simulation:
                     self._clore(p, p.objectif, "objectif")
                     break
             else:
-                if len(df):   # déjà vérifié : un stop déplacé ne s'applique pas au passé
+                if len(df):   # déjà vérifié : si on déplace un stop, il ne compte pas pour le passé
                     for x in self.etat["positions"]:
                         if x["id"] == p.id:
                             x["ouvert"] = max(x["ouvert"], (df.index[-1] + pd.Timedelta("5min")).isoformat())
@@ -109,13 +109,13 @@ class Simulation:
 
     def symboles(self) -> list[str]:
         limite = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=1)
-        return [s for s, d in self.donnees.items() if d[2] >= limite]   # prix récent = marché ouvert
+        return [s for s, d in self.donnees.items() if d[2] >= limite]   # si le prix est récent, le marché est ouvert
 
     def bougies(self, s: str) -> pd.DataFrame:
         return self.donnees[s][0]
 
     def jours(self) -> dict[str, pd.DataFrame]:
-        """Bougies journalières closes des actifs du plan."""
+        """Les bougies du jour déjà fermées, pour les actifs du plan."""
         return self.quotidien
 
     def prix(self, s: str) -> tuple[float, float]:
@@ -123,7 +123,7 @@ class Simulation:
         return p * (1 - d), p * (1 + d)
 
     def _en_dollars(self, s: str) -> float:
-        """Valeur en dollars d'une unité de la monnaie de cotation."""
+        """Combien vaut en dollars une unité de la monnaie de l'actif."""
         m = s[-3:]
         if s not in YAHOO or not YAHOO[s].endswith("=X") or m == "USD":
             return 1.0
@@ -156,7 +156,7 @@ class Simulation:
         return math.floor(v / lot + 1e-9) * lot if lot else v
 
     def capital_min(self, s: str, distance: float, risque: float) -> float:
-        """Capital à partir duquel le plus petit lot respecte le risque par trade."""
+        """Le capital qu'il faut pour que le plus petit lot respecte le risque."""
         return self.perte(s, distance, self.lots.get(s, 0)) / risque
 
     def perte(self, s: str, distance: float, volume: float) -> float:
@@ -199,15 +199,15 @@ class Simulation:
 
     def _sauver(self) -> None:
         self.chemin.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.chemin.with_suffix(".tmp")   # écriture en deux temps : jamais de fichier à moitié écrit
+        tmp = self.chemin.with_suffix(".tmp")   # on écrit à côté puis on remplace, comme ça le fichier n'est jamais à moitié écrit
         tmp.write_text(json.dumps(self.etat, indent=1))
         tmp.replace(self.chemin)
 
 
 class MetaTrader:
-    """Compte MetaTrader 5 (Windows, terminal ouvert). Seuls les trades de l'agent sont touchés."""
+    """Le compte MetaTrader 5 (Windows, terminal ouvert). On touche seulement aux trades de l'agent."""
     rythme = 5
-    parallele = False   # la bibliothèque MT5 ne supporte pas plusieurs appels à la fois
+    parallele = False   # MT5 ne supporte pas deux appels en même temps
 
     def __init__(self, cfg, symboles: list[str] | None = None, reel: bool = False, mt5_module=None):
         from ..broker.mt5 import MT5Broker
@@ -225,7 +225,7 @@ class MetaTrader:
 
     def connecter(self) -> None:
         from ..broker.mt5 import MT5Broker
-        # Aucun actif n'est obligatoire : l'ancien bot, lui, exigeait l'or
+        # aucun actif n'est obligatoire, alors que l'ancien bot ne marchait pas sans l'or
         self.premier._detect_symbol = lambda: next(iter(self._noms()), "EURUSD")
         self.premier.connect()
         c = self.mt5.account_info()
@@ -245,8 +245,9 @@ class MetaTrader:
         self.actualiser()
 
     def _noms(self) -> list[str]:
-        """Tout le marché : les actifs affichés dans MT5, plus chaque paire de devises, métal, indice ou crypto
-        que le courtier propose sous un nom proche (EURUSD, EURUSDm, EURUSD.r…)."""
+        """Tout le marché : ce qui est affiché dans MT5, plus chaque paire, métal, indice ou crypto
+        que le courtier propose sous un nom proche (EURUSD, EURUSDm, EURUSD.r...).
+        """
         tous = [(s.name, s.visible) for s in self.mt5.symbols_get() or ()]
         noms = [n for n, visible in tous if visible]
         for base in YAHOO:
@@ -265,7 +266,7 @@ class MetaTrader:
         self.ticks = {n: t for n in self.brokers if (t := self.mt5.symbol_info_tick(n)) and t.time and t.bid > 0}
         if not self.ticks:
             raise ConnectionError("MT5 ne donne aucun prix")
-        # L'heure du serveur se lit sur le prix le plus récent de tout le marché
+        # pour connaître l'heure du serveur, on regarde le prix le plus récent de tout le marché
         self.recent = max(t.time for t in self.ticks.values())
         decalage = round((self.recent - time.time()) / 3600)
         for b in self.brokers.values():
@@ -302,7 +303,7 @@ class MetaTrader:
         prix = b.bid_ask()[0 if sens < 0 else 1]
         n = math.floor(montant / spec.loss_per_lot(distance) / spec.volume_step + 1e-9)
         libre = b.free_margin() * 0.5
-        # Toujours arrondi vers le bas : sous le lot minimum, on ne prend pas le trade
+        # on arrondit toujours en dessous. Si on passe sous le lot minimum, on ne prend pas le trade
         while n * spec.volume_step >= spec.volume_min - 1e-9:
             v = min(round(n * spec.volume_step, 8), spec.volume_max)
             if b.margin_required(sens, v, prix) <= libre:
@@ -333,7 +334,7 @@ class MetaTrader:
         return b.modify_sl(id_, stop, p.objectif or None) if p else OrderResult(False, message="position introuvable")
 
     def clos(self) -> list[dict]:
-        """Trades fermés par l'agent depuis 60 jours (le serveur garde l'historique)."""
+        """Les trades fermés par l'agent depuis 60 jours, c'est le serveur qui garde l'historique."""
         fin = maintenant() + timedelta(days=1)
         deals = self.mt5.history_deals_get(fin - timedelta(days=61), fin) or ()
         miens = {d.position_id for d in deals if d.magic == self.cfg.magic}

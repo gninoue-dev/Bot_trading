@@ -1,14 +1,11 @@
-"""Cassure du range asiatique à l'ouverture de Londres (H1, intraday).
-
-Idée : pendant la session asiatique l'or évolue souvent dans un petit range ;
-l'arrivée des volumes européens puis américains provoque une cassure qui a
-tendance à se prolonger dans la journée.
-
-- Range : plus haut / plus bas entre range_start et range_end (UTC).
-- Entrée : clôture au-delà du range (+ marge en ATR) entre range_end et last_entry.
-- Filtre : range ni trop étroit ni trop large par rapport à l'ATR journalier.
-- Stop : milieu du range (ou bord opposé), borné en ATR ; objectif en multiple du risque.
-- Une seule position par jour ; clôture forcée en fin de journée.
+"""Jouer la cassure de la nuit asiatique quand Londres ouvre (H1, dans la journée).
+L'idée : pendant la nuit asiatique l'or bouge souvent peu. Quand l'Europe puis l'Amérique arrivent,
+il sort de cette zone et continue souvent dans le même sens.
+- Zone : le plus haut et le plus bas entre range_start et range_end (UTC).
+- Entrée : la bougie ferme hors de la zone (+ une marge en ATR) entre range_end et last_entry.
+- Filtre : la zone ne doit être ni trop petite ni trop grande par rapport à l'ATR du jour.
+- Stop : le milieu de la zone (ou l'autre bord), limité en ATR ; l'objectif est un multiple du risque.
+- Une seule position par jour, fermée en fin de journée.
 """
 
 from __future__ import annotations
@@ -42,7 +39,7 @@ class SessionBreakout(Strategy):
         in_range = (hour >= p["range_start"]) & (hour < p["range_end"])
         rh = df["high"].where(in_range).groupby(day).cummax()
         rl = df["low"].where(in_range).groupby(day).cummin()
-        # range figé à la fin de la fenêtre, propagé sur le reste de la journée
+        # à la fin de la fenêtre la zone ne bouge plus, on la garde pour le reste de la journée
         rh = rh.groupby(day).ffill()
         rl = rl.groupby(day).ffill()
         width = rh - rl

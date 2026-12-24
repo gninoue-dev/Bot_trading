@@ -1,4 +1,4 @@
-"""Lecture de config/config.toml (valeurs par défaut prudentes si une clé manque)."""
+"""Lit config/config.toml. S'il manque un réglage, on prend une valeur prudente."""
 
 from __future__ import annotations
 
@@ -18,16 +18,16 @@ class MT5Config:
     symbol: str = ""
     magic: int = 770077
     deviation_points: int = 30
-    pont: str = ""              # Linux : adresse du pont vers MT5 sous Wine, ex. 127.0.0.1:18812
-    pont_cle: str = ""          # fichier de la clé créée par le pont
+    pont: str = ""              # Linux : l'adresse du pont vers MT5 sous Wine, ex. 127.0.0.1:18812
+    pont_cle: str = ""          # le fichier de la clé créée par le pont
 
 
 @dataclass
 class RiskConfig:
     risk_pct: float = 0.005
-    max_risk_pct_min_lot: float = 0.0   # petit compte : risque max accepté au lot minimum (0 = 1,5 × risk_pct)
-    leverage: float = 500.0             # pour l'estimation de marge en mode papier
-    max_margin_use: float = 0.5         # n'engage jamais plus de 50 % de la marge libre
+    max_risk_pct_min_lot: float = 0.0   # petit compte : le risque maximum au lot minimum (0 = 1,5 × risk_pct)
+    leverage: float = 500.0             # pour estimer la marge en mode papier
+    max_margin_use: float = 0.5         # on n'utilise jamais plus de 50 % de la marge libre
     max_daily_loss: float = 0.03
     max_drawdown: float = 0.12
     max_spread: float = 0.80

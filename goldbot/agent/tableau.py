@@ -1,4 +1,4 @@
-"""Tableau de bord : une page HTML locale, réécrite après chaque analyse."""
+"""Le tableau de bord : une page HTML refaite après chaque analyse."""
 
 from __future__ import annotations
 

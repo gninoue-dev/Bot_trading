@@ -1,10 +1,9 @@
-"""Pont vers MetaTrader 5 pour Linux.
-
-La bibliothèque MetaTrader5 n'existe que pour le Python de Windows. Ce fichier se lance donc dans Wine, à côté du
+"""Un pont vers MetaTrader 5 pour Linux.
+La bibliothèque MetaTrader5 n'existe que pour le Python de Windows, du coup ce fichier se lance dans Wine à côté du
 terminal :  wine python pont_mt5.py state/pont.cle
-Le bot, côté Linux, utilise la classe Pont comme si c'était la bibliothèque. Tout reste sur ce PC (127.0.0.1), et une
-clé secrète, recréée à chaque lancement, empêche un autre programme d'envoyer des ordres.
-Ce fichier n'utilise que la bibliothèque standard, pour marcher seul dans Wine.
+Côté Linux, le bot utilise la classe Pont comme si c'était la bibliothèque. Tout reste sur ce PC (127.0.0.1), et une
+clé secrète refaite à chaque lancement empêche un autre programme d'envoyer des ordres.
+J'utilise seulement ce qui vient avec Python, pour qu'il marche seul dans Wine.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ def coder(v):
     if hasattr(v, "_asdict") or isinstance(v, SimpleNamespace):
         d = v._asdict() if hasattr(v, "_asdict") else vars(v)
         return {"objet": {k: coder(x) for k, x in d.items() if k != "request"}}
-    if hasattr(v, "dtype") and getattr(v.dtype, "names", None):       # tableau de bougies
+    if hasattr(v, "dtype") and getattr(v.dtype, "names", None):       # un tableau de bougies
         return {"table": [dict(zip(v.dtype.names, ligne.tolist() if hasattr(ligne, "tolist") else ligne)) for ligne in v]}
     if isinstance(v, (list, tuple)):
         return [coder(x) for x in v]
@@ -43,7 +42,7 @@ def decoder(v):
 
 
 def creer_serveur(mt5, cle: str, port: int = PORT):
-    verrou = threading.Lock()   # MT5 ne supporte pas deux appels à la fois
+    verrou = threading.Lock()   # MT5 ne supporte pas deux appels en même temps
 
     class Client(socketserver.StreamRequestHandler):
         def handle(self):
@@ -72,7 +71,7 @@ def creer_serveur(mt5, cle: str, port: int = PORT):
 
 
 class Pont:
-    """Même visage que le module MetaTrader5, mais les appels passent par le pont."""
+    """S'utilise comme le module MetaTrader5, mais les appels passent par le pont."""
 
     def __init__(self, adresse: str, fichier_cle: str):
         self._adresse, self._cle, self._f = adresse, fichier_cle, None
@@ -89,7 +88,7 @@ class Pont:
         except OSError as e:
             raise ConnectionError(f"Le pont MT5 ne répond pas. Lance-le d'abord dans Wine ({e})") from None
         self._f = s.makefile("rwb")
-        s.close()                     # le fichier garde la connexion ouverte
+        s.close()                     # c'est le fichier qui garde la connexion ouverte
         self._f.write(cle.encode() + b"\n")
         self._f.flush()
         accueil = self._f.readline()
@@ -120,7 +119,7 @@ class Pont:
             if not ligne:
                 raise OSError("connexion fermée")
         except OSError as e:
-            # Jamais de second envoi : un ordre pourrait partir deux fois
+            # on ne renvoie jamais une demande : un ordre pourrait partir deux fois
             self._f = None
             raise ConnectionError(f"Pont MT5 coupé : {e}") from None
         r = json.loads(ligne)

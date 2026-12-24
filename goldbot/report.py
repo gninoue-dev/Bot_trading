@@ -1,4 +1,4 @@
-"""Rapport HTML autonome d'un backtest (un seul fichier, s'ouvre dans n'importe quel navigateur)."""
+"""Le rapport d'un backtest dans un seul fichier HTML, qui s'ouvre dans n'importe quel navigateur."""
 
 from __future__ import annotations
 

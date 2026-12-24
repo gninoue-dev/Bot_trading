@@ -1,8 +1,6 @@
-"""Indicateurs techniques (pandas/numpy, sans dépendance externe).
-
-Tous sont calculés uniquement avec le passé : la valeur à la bougie i n'utilise
-que les bougies ≤ i. Les stratégies décident à la CLÔTURE de i et entrent à
-l'OUVERTURE de i+1 : aucun regard vers le futur.
+"""Les indicateurs, faits avec pandas et numpy.
+La valeur de la bougie i utilise seulement les bougies ≤ i. On décide à la FIN de i et on entre à
+l'OUVERTURE de i+1, du coup on ne triche jamais en regardant le futur.
 """
 
 from __future__ import annotations
@@ -50,16 +48,17 @@ def adx(df: pd.DataFrame, n: int = 14) -> pd.Series:
 
 
 def donchian(df: pd.DataFrame, n: int) -> tuple[pd.Series, pd.Series]:
-    """Plus haut / plus bas des n bougies PRÉCÉDENTES (exclut la bougie courante)."""
+    """Le plus haut et le plus bas des n bougies D'AVANT (sans celle en cours)."""
     return df["high"].rolling(n).max().shift(1), df["low"].rolling(n).min().shift(1)
 
 
 def higher_tf(df: pd.DataFrame, rule: str, fn) -> pd.Series:
-    """Calcule un indicateur sur une unité de temps supérieure (ex. H4) et le ramène sur les bougies H1
-    sans regarder le futur : une bougie H4 n'est utilisée qu'une fois CLOSE."""
+    """Calcule un indicateur sur une période plus grande (ex. H4) et le ramène sur les bougies H1
+    sans regarder le futur : on utilise une bougie H4 seulement quand elle est FERMÉE.
+    """
     big = df.resample(rule, label="left", closed="left").agg(
         {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna(subset=["open"])
     val = fn(big)
-    # disponible à la fin de la bougie H4 → décalée d'une période puis propagée
+    # on ne la connaît qu'à la fin de la bougie H4, du coup on décale d'une période
     val.index = val.index + pd.Timedelta(rule)
     return val.reindex(df.index.union(val.index)).ffill().reindex(df.index)

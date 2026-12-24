@@ -1,14 +1,11 @@
-"""Suivi de tendance avec entrée sur repli (H1).
-
-Idée : l'or tend à faire de longues tendances. On ne court pas après le prix :
-on attend qu'il revienne vers sa moyenne (repli) dans le sens de la tendance de
-fond, puis on entre quand il repart.
-
-- Tendance de fond : EMA lente H4 + prix du bon côté de l'EMA 200 H1.
-- Force : ADX au-dessus d'un seuil (on évite les marchés plats).
+"""Suivre la tendance en attendant que le prix redescende un peu (H1).
+L'idée : l'or fait souvent de longues tendances. On ne court pas après le prix :
+on attend qu'il revienne vers sa moyenne, puis on entre quand il repart.
+- Tendance : EMA lente H4 + prix du bon côté de l'EMA 200 H1.
+- Force : l'ADX doit être assez haut (on évite les marchés plats).
 - Repli : le prix vient toucher la zone de l'EMA rapide.
-- Déclencheur : bougie qui reclôture du bon côté de l'EMA rapide, RSI d'accord.
-- Stop sous le plus bas récent (borné entre 1 et 3 ATR) ; objectif en multiple de R.
+- Entrée : la bougie referme du bon côté de l'EMA rapide, et le RSI est d'accord.
+- Stop sous le dernier plus bas (entre 1 et 3 ATR) ; l'objectif est un multiple de R.
 """
 
 from __future__ import annotations

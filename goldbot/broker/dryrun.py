@@ -1,4 +1,4 @@
-"""Mode « paper » sur prix réels : données et cotations MT5, mais ordres SIMULÉS (aucun envoi au broker)."""
+"""Le mode « paper » : les vrais prix de MT5 mais des ordres SIMULÉS, rien ne part chez le courtier."""
 
 from __future__ import annotations
 

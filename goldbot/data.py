@@ -1,13 +1,10 @@
-"""Données de prix de l'or : un seul format partout.
-
-DataFrame indexé par l'heure UTC (tz-aware), colonnes open, high, low, close, volume.
-
-Sources :
-- Yahoo Finance (GC=F, contrat à terme sur l'or) : pour la recherche, sans compte.
-  ≈ 2 ans en H1, 20 ans en D1. Le future suit le spot à quelques dollars près.
-- MetaTrader 5 (ton compte HFM) : prix exacts du broker, pour le réel et pour
-  revalider les stratégies sur un historique plus long (`goldbot fetch --source mt5`).
-- CSV : n'importe quel export (MT5, TradingView, Dukascopy…).
+"""Les prix de l'or, toujours dans le même format : l'heure UTC et les colonnes open, high, low, close, volume.
+Ils peuvent venir de :
+- Yahoo Finance (GC=F, le contrat à terme) : pratique pour chercher, sans compte.
+≈ 2 ans en H1, 20 ans en D1. Son prix est à quelques dollars du vrai.
+- MetaTrader 5 (ton compte HFM) : les prix exacts du courtier, pour le réel et pour
+retester sur plus d'années (`goldbot fetch --source mt5`).
+- un CSV de MT5, TradingView, Dukascopy...
 """
 
 from __future__ import annotations
@@ -37,7 +34,7 @@ def fetch_yahoo(symbol: str = "GC=F", interval: str = "1h", range_: str = "730d"
     q = res["indicators"]["quote"][0]
     df = pd.DataFrame({k: q.get(k) for k in COLUMNS}, index=pd.to_datetime(res["timestamp"], unit="s", utc=True))
     if interval.endswith(("m", "h")):
-        # la dernière bougie « en cours » est horodatée à la seconde près : on ne garde que les bougies closes
+        # la dernière bougie n'est pas finie, on garde seulement celles qui sont fermées
         step = pd.Timedelta(interval.replace("m", "min"))
         df = df[(df.index.floor(step) == df.index)]
         df = df[df.index + step <= pd.Timestamp.now(tz="UTC")]
@@ -45,7 +42,7 @@ def fetch_yahoo(symbol: str = "GC=F", interval: str = "1h", range_: str = "730d"
 
 
 def clean(df: pd.DataFrame) -> pd.DataFrame:
-    """Retire les bougies vides / incohérentes, trie, dédoublonne."""
+    """Enlève les bougies vides, fausses ou en double, et les range dans l'ordre."""
     df = df[COLUMNS].astype(float)
     df = df.dropna(subset=["open", "high", "low", "close"])
     df = df[(df["high"] >= df["low"]) & (df["close"] > 0)]
@@ -93,16 +90,16 @@ def load_csv(path: str | Path) -> pd.DataFrame:
 
 
 def research_data(timeframe: str = "H1", refresh: bool = False) -> pd.DataFrame:
-    """Données de recherche mises en cache dans data/ (téléchargées une fois)."""
+    """Télécharge les prix une seule fois et les garde dans data/."""
     if timeframe == "D1":
         path = DATA_DIR / "gold_D1.csv"
         if refresh or not path.exists():
-            save_csv(fetch_yahoo("GC=F", "1d", "20y"), path)  # « max » renvoie des bougies mensuelles
+            save_csv(fetch_yahoo("GC=F", "1d", "20y"), path)  # avec « max », Yahoo rend des bougies d'un mois
         return load_csv(path)
     path = DATA_DIR / "gold_H1.csv"
     if refresh or not path.exists():
         fresh = fetch_yahoo("GC=F", "1h", "730d")
-        if path.exists():  # on accumule : Yahoo ne donne que 730 jours glissants
+        if path.exists():  # Yahoo ne donne que les 730 derniers jours, du coup on ajoute à ce qu'on a déjà
             fresh = clean(pd.concat([load_csv(path), fresh]))
         save_csv(fresh, path)
     h1 = load_csv(path)
@@ -110,7 +107,7 @@ def research_data(timeframe: str = "H1", refresh: bool = False) -> pd.DataFrame:
 
 
 def fetch_mt5(symbol: str, timeframe: str = "H1", bars: int = 50_000) -> pd.DataFrame:
-    """Historique depuis le terminal MetaTrader 5 (Windows, terminal ouvert et connecté)."""
+    """L'historique de MetaTrader 5 (Windows, terminal ouvert et connecté)."""
     import MetaTrader5 as mt5  # noqa: N813
 
     tf = {"M5": mt5.TIMEFRAME_M5, "M15": mt5.TIMEFRAME_M15, "M30": mt5.TIMEFRAME_M30,

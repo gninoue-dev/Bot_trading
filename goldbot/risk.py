@@ -1,10 +1,9 @@
-"""Garde-fous du bot réel. Ils passent AVANT la stratégie : protéger le capital d'abord.
-
-- taille de position calculée sur le risque, avec les vraies caractéristiques du symbole ;
-- limite de perte journalière (plus d'entrée jusqu'au lendemain) ;
-- drawdown maximal = ARRÊT TOTAL (fermeture + bot stoppé, redémarrage manuel) ;
-- filtre de spread, fenêtres d'annonces économiques, pas d'entrée le vendredi soir ;
-- état persisté sur disque (plus haut historique, capital de début de journée, arrêt d'urgence).
+"""Les limites du bot en réel. Elles passent AVANT la stratégie : on protège le capital d'abord.
+- la taille dépend du risque, avec les vrais chiffres de l'actif ;
+- une perte maximale par jour (plus d'entrée jusqu'au lendemain) ;
+- une chute maximale = ARRÊT TOTAL (on ferme tout, et il faut redémarrer à la main) ;
+- pas d'entrée si le spread est trop grand, pendant les annonces ou le vendredi soir ;
+- tout est gardé sur le disque (plus haut, capital du matin, arrêt d'urgence).
 """
 
 from __future__ import annotations
@@ -21,13 +20,13 @@ from .config import RiskConfig
 @dataclass
 class SymbolSpec:
     name: str
-    tick_size: float        # plus petit mouvement de prix
-    tick_value: float       # valeur en $ d'un tick pour 1 lot
+    tick_size: float        # le plus petit mouvement du prix
+    tick_value: float       # ce que vaut un tick en $ pour 1 lot
     volume_min: float
     volume_step: float
     volume_max: float
     digits: int = 2
-    stops_level: int = 0    # distance mini du stop (en points) imposée par le broker
+    stops_level: int = 0    # la distance minimale du stop (en points) chez le courtier
     point: float = 0.01
 
     def loss_per_lot(self, price_distance: float) -> float:
@@ -36,10 +35,9 @@ class SymbolSpec:
 
 def position_size(equity: float, risk_pct: float, sl_distance: float, spec: SymbolSpec,
                   max_risk_min_lot: float | None = None) -> float:
-    """Lots tels que la perte au stop ≈ risk_pct du capital.
-
-    Petit compte : si même le lot minimum dépasse risk_pct, on l'accepte seulement si sa perte
-    au stop reste ≤ max_risk_min_lot du capital (plafond absolu, 1,5 × risk_pct par défaut).
+    """Calcule les lots pour perdre environ risk_pct du capital si le stop est touché.
+    Petit compte : si même le lot minimum dépasse risk_pct, on l'accepte seulement si la perte
+    reste ≤ max_risk_min_lot du capital (jamais plus, 1,5 × risk_pct au départ).
     """
     if max_risk_min_lot is None:
         max_risk_min_lot = 1.5 * risk_pct
@@ -50,18 +48,18 @@ def position_size(equity: float, risk_pct: float, sl_distance: float, spec: Symb
     raw = budget / per_lot
     lots = math.floor(raw / spec.volume_step + 1e-9) * spec.volume_step
     if lots < spec.volume_min:
-        # mode petit compte : le lot minimum est accepté tant qu'il reste sous le plafond absolu
+        # petit compte : on accepte le lot minimum tant qu'il reste sous le plafond
         lots = spec.volume_min if spec.volume_min * per_lot <= equity * max_risk_min_lot + 1e-9 else 0.0
     return round(min(lots, spec.volume_max), 2)
 
 
 def min_lot_risk_pct(equity: float, sl_distance: float, spec: SymbolSpec) -> float:
-    """Risque (en % du capital) d'un trade au lot minimum avec ce stop."""
+    """Le risque (en % du capital) d'un trade au lot minimum avec ce stop."""
     return spec.volume_min * spec.loss_per_lot(sl_distance) / equity if equity > 0 else float("inf")
 
 
 def money(amount: float, currency: str = "USD") -> str:
-    """Montant lisible ; sur un compte cent (USC) on montre aussi l'équivalent en dollars."""
+    """Écrit un montant. Sur un compte cent (USC) on montre aussi combien ça fait en dollars."""
     if currency.upper() in ("USC", "USX", "CENT", "US CENT"):
         return f"{amount:,.0f} USC ({amount / 100:,.2f} $)".replace(",", " ")
     return f"{amount:,.2f} {currency}".replace(",", " ")
@@ -72,9 +70,9 @@ class RiskState:
     peak_equity: float = 0.0
     day: str = ""
     day_start_equity: float = 0.0
-    halted: bool = False            # arrêt d'urgence (drawdown max) : redémarrage MANUEL
+    halted: bool = False            # arrêt d'urgence après une trop grosse chute : on redémarre À LA MAIN
     halted_reason: str = ""
-    last_bar: str = ""              # dernière bougie traitée (évite de trader deux fois la même)
+    last_bar: str = ""              # la dernière bougie vue, pour ne pas trader deux fois la même
 
     @classmethod
     def load(cls, path: Path) -> "RiskState":
@@ -94,7 +92,7 @@ class RiskGuard:
         self.state = RiskState.load(state_path)
 
     def update(self, equity: float, now: datetime) -> list[str]:
-        """Met à jour le suivi du capital. Renvoie les alertes à envoyer."""
+        """Met à jour le capital. Rend les alertes à envoyer."""
         alerts: list[str] = []
         s = self.state
         today = now.strftime("%Y-%m-%d")
@@ -134,7 +132,7 @@ class RiskGuard:
                 events.append(datetime.strptime(d, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc))
             except ValueError:
                 continue
-        # une position H4 ouverte peu avant l'annonce la subirait : on regarde aussi les 4 h à venir
+        # une position H4 ouverte juste avant l'annonce la prendrait en plein, du coup on regarde aussi les 4 h qui viennent
         return any(e - win - timedelta(hours=4) <= now <= e + win for e in events)
 
     def reset(self) -> None:
@@ -145,10 +143,10 @@ class RiskGuard:
 
 
 def _first_friday_nfp(now: datetime) -> datetime:
-    """Emploi américain (NFP) : 1er vendredi du mois, 12 h 30 UTC (13 h 30 en hiver US)."""
+    """L'emploi américain (NFP) : le 1er vendredi du mois, 12 h 30 UTC (13 h 30 en hiver US)."""
     first = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     offset = (4 - first.weekday()) % 7
     friday = first + timedelta(days=offset)
-    # heure d'été américaine approximative : mi-mars → début novembre
+    # l'heure d'été américaine, à peu près : de mi-mars à début novembre
     summer = 3 <= friday.month <= 10 or (friday.month == 11 and friday.day < 7)
     return friday.replace(hour=12 if summer else 13, minute=30, tzinfo=timezone.utc)

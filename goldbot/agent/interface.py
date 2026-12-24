@@ -1,7 +1,6 @@
-"""L'interface : une page locale qui montre l'agent en direct et permet de le piloter.
-
-Un seul fil parle au compte (le Pilote). Le serveur web ne fait que lire le dernier état et déposer des commandes.
-La page n'est servie qu'à ce PC, et une commande demande un en-tête qu'un autre site ne peut pas envoyer.
+"""L'interface : une page sur ce PC qui montre l'agent en direct et permet de le piloter.
+Seul le Pilote parle au compte. Le serveur web lit juste le dernier état et dépose les commandes.
+La page n'est visible que sur ce PC, et une commande demande un en-tête qu'un autre site ne peut pas envoyer.
 """
 
 from __future__ import annotations
@@ -34,7 +33,7 @@ PORT = 8777
 
 
 def forces(fiches: dict) -> dict[str, float]:
-    """Force de chaque devise : sa variation moyenne sur 5 jours contre les autres, en %."""
+    """La force de chaque devise : de combien elle a bougé en 5 jours contre les autres, en %."""
     v: dict[str, list[float]] = {}
     for s, f in fiches.items():
         a, b = s[:3], s[3:6]
@@ -53,7 +52,7 @@ class Pilote:
         self.actif = self.connecte = False
         self.phase, self.prochaine, self.releve = "connexion", 0.0, 0.0
         self.etat: dict = {"phase": "connexion", "avis": []}
-        self.ia_prete: bool | None = None    # None : pas encore vérifiée ou vérification en cours
+        self.ia_prete: bool | None = None    # None : pas encore vérifiée, ou on est en train
         self.graphiques: dict[str, list] = {}
         f = Path(__file__).with_name("epreuve.json")
         self.epreuve = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
@@ -63,7 +62,7 @@ class Pilote:
         self.agent.suivre = self._phase
         self.agent.pendant = self._pendant
 
-    # ── ce que voit la page ───────────────────────────────
+    # Ce que voit la page
     def dire(self, texte: str, ok: bool = True) -> None:
         self.numero += 1
         self.avis.append({"id": self.numero, "texte": texte, "ok": ok})
@@ -113,7 +112,7 @@ class Pilote:
         except Exception:  # noqa: BLE001 - actif retiré par le courtier
             return None
 
-    # ── commandes ─────────────────────────────────────────
+    # Les commandes
     def executer(self, c: dict) -> None:
         a, quoi = self.agent, c.get("quoi")
         if quoi == "demarrer":
@@ -132,7 +131,7 @@ class Pilote:
             res = a.fermer(p, "fermé par toi") if p else None
             self.dire(f"{p.symbole} fermé : {p.profit:+.2f}" if res and res.ok else f"Fermeture impossible : {res.message if res else 'position déjà fermée'}", bool(res and res.ok))
         elif quoi == "tout_fermer":
-            self.actif, a.annuler = False, True   # sinon l'IA pourrait rouvrir aussitôt
+            self.actif, a.annuler = False, True   # sinon l'IA pourrait rouvrir juste après
             a._tout_fermer("fermé par toi")
             reste = len(a.bras.positions())
             self.dire(f"{reste} position(s) n'ont pas pu être fermées" if reste else "Tout est fermé, agent en pause", not reste)
@@ -161,7 +160,7 @@ class Pilote:
             self._changer_compte(c["mode"])
 
     def verifier_ia(self) -> None:
-        """Pose une question minuscule à l'IA choisie : seule façon sûre de savoir si le compte est connecté."""
+        """Pose une toute petite question à l'IA. C'est la seule façon d'être sûr que le compte est connecté."""
         cerveau, self.ia_prete = self.agent.cerveau, None
         essai = Cerveau(cerveau.nom, self.agent.r.modele, self.agent.r.commande, 90) if isinstance(cerveau, Cerveau) else cerveau
 
@@ -171,14 +170,14 @@ class Pilote:
                 ok, texte = True, f"{cerveau.nom} est connecté"
             except Exception as e:  # noqa: BLE001 - affichée dans la page
                 ok, texte = False, f"{cerveau.nom} n'est pas connecté : {e}"
-            if self.agent.cerveau is cerveau:     # sinon l'utilisateur a déjà choisi une autre IA
+            if self.agent.cerveau is cerveau:     # sinon la personne a déjà choisi une autre IA
                 self.ia_prete = ok
                 self.dire(texte, ok)
                 self.etat = {**self.etat, "ia_prete": ok, "avis": list(self.avis)}
         threading.Thread(target=travail, daemon=True).start()
 
     def dessiner(self) -> None:
-        """Bougies journalières pour les graphiques de la page."""
+        """Les bougies du jour pour les graphiques de la page."""
         jours = self.agent.bras.jours()
         for s in self.agent.fiches:
             d = jours.get(s)
@@ -203,7 +202,7 @@ class Pilote:
         self.dire("Compte MetaTrader 5 connecté" if mode == "mt5" else "Retour au compte fictif")
 
     def _vider(self, attente: float = 0) -> None:
-        """Traite les commandes reçues, en attendant la première si demandé."""
+        """Fait les commandes reçues. Si on le demande, attend la première."""
         try:
             c = self.commandes.get(timeout=attente) if attente else self.commandes.get_nowait()
         except queue.Empty:
@@ -211,7 +210,7 @@ class Pilote:
         while True:
             try:
                 if c.get("quoi") == "compte" and self.phase in ("réflexion", "ordres"):
-                    self.agent.annuler = True     # on finit d'abord d'annuler l'analyse en cours
+                    self.agent.annuler = True     # on finit d'abord d'arrêter l'analyse en cours
                     self.apres = c
                 else:
                     self.executer(c)
@@ -237,7 +236,7 @@ class Pilote:
             except Exception as e:  # noqa: BLE001 - nouvel essai au prochain relevé
                 log.warning("Relevé des prix : %s", e)
 
-    # ── boucle ────────────────────────────────────────────
+    # La boucle
     forcer = False
     apres: dict | None = None
 
@@ -269,7 +268,7 @@ class Pilote:
                 self.releve = time.time()
             if self.phase != "repos":
                 self._phase("repos")
-            if not a.fiches:    # nouveau compte : on remplit la scène
+            if not a.fiches:    # nouveau compte : on remplit la page
                 a.fiches = balayer(a.bras)
                 a.lire_plan()
                 self.dessiner()

@@ -1,4 +1,4 @@
-// Un petit personnage par IA, dessiné pixel par pixel. # couleur, + ombre, o œil, . vide
+// Un petit personnage par IA, dessiné pixel par pixel. # couleur, + ombre, o oeil, . vide
 export const IAS = {
   claude: { nom: "Claude", couleur: "#e8825f", ombre: "#b65a3c", dessin: [
     "............", "..########..", "..########..", ".##########.", "############", "#.########.#", "..########..", "..########..", "..#.#..#.#..", "..#.#..#.#..", "............"], yeux: [[3, 4], [7, 4]] },

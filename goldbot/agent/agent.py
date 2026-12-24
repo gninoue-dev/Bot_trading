@@ -1,4 +1,4 @@
-"""La boucle : regarder le marché, demander au cerveau, vérifier, agir, noter dans le journal."""
+"""Ce code permet de faire tourner l'agent en boucle : on regarde le marché, on demande à l'IA, on vérifie, on agit et on note tout."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def _n(x: float) -> str:
 
 
 def rediger(r: Reglages, bras, fiches: dict, plan: dict) -> str:
-    """Le dossier complet donné à l'IA."""
+    """Tout ce qu'on donne à l'IA pour qu'elle décide."""
     note = sante(bras.clos())
     t = [CONSIGNE.format(compte="simulation" if r.mode == "simulation" else "MetaTrader 5", risque=r.risque_max * 100,
                          total=r.risque_total_max * 100, nb=r.positions_max, schema=json.dumps(SCHEMA, ensure_ascii=False)),
@@ -67,7 +67,7 @@ def rediger(r: Reglages, bras, fiches: dict, plan: dict) -> str:
 
 
 def verrouiller() -> socket.socket:
-    """Empêche deux agents de gérer le même compte."""
+    """Empêche de lancer deux agents sur le même compte, sinon les ordres partiraient en double."""
     s = socket.socket()
     try:
         s.bind(("127.0.0.1", 47707))
@@ -89,10 +89,10 @@ class Agent:
         self.ordres = deque((n for n in journal(self.journal) if "ordre" in n), maxlen=40)
         self.fiches: dict = {}
         self.plan: dict = {"entrees": {}, "sorties": {}, "stops": {}, "suivi": {}}
-        self.reflexion = 0.0                # heure de la dernière réponse de l'IA
+        self.reflexion = 0.0                # quand l'IA a répondu pour la dernière fois
         self.annuler = False
-        self.suivre = lambda phase: None    # l'interface s'y branche pour montrer ce que fait l'agent
-        self.pendant = lambda: None         # appelé pendant que l'IA réfléchit : freins et commandes restent actifs
+        self.suivre = lambda phase: None    # l'interface se branche ici pour montrer ce que fait l'agent
+        self.pendant = lambda: None         # on l'appelle pendant que l'IA réfléchit, du coup les freins marchent toujours
 
     def _dire(self, texte: str) -> None:
         log.info(texte)
@@ -106,7 +106,7 @@ class Agent:
         return note
 
     def _ordre(self, texte: str, res) -> None:
-        """Garde la trace de chaque ordre envoyé au compte, avec la réponse du courtier."""
+        """Garde une trace de chaque ordre envoyé, avec la réponse du courtier."""
         self.ordres.append(self._noter(ordre=texte, ok=res.ok, ticket=res.ticket, reponse=res.message))
 
     def fermer(self, p, raison: str):
@@ -120,7 +120,7 @@ class Agent:
             self._dire(f"{'Fermé' if res.ok else 'ÉCHEC de fermeture'} {p.symbole} ({raison}) {p.profit:+.2f} {'' if res.ok else res.message}")
 
     def freins(self) -> str:
-        """Contrôle du capital. Renvoie la raison d'un blocage, ou une chaîne vide."""
+        """Surveille le capital. Rend la raison si on doit s'arrêter, sinon une chaîne vide."""
         cap = self.bras.capital()
         for alerte in self.garde.update(cap, maintenant()):
             self._dire(alerte.replace("goldbot reset", "goldbot agent reprendre"))
@@ -133,7 +133,7 @@ class Agent:
         return ""
 
     def _penser(self, demande: str) -> dict:
-        """Interroge l'IA sans bloquer le reste : on peut toujours fermer une position ou tout arrêter."""
+        """Demande à l'IA sans bloquer le reste, comme ça on peut toujours fermer une position ou tout arrêter."""
         boite: list = []
 
         def travail() -> None:
@@ -158,11 +158,11 @@ class Agent:
         return self.plan
 
     def proteger(self) -> list[str]:
-        """Sorties et stops du plan. Exécutés sans attendre l'IA : une IA en panne ne laisse jamais une position sans gestion."""
+        """Les sorties et les stops du plan. Je n'attends pas l'IA pour ça : si elle est en panne, les positions restent protégées."""
         faits, plan = [], self.lire_plan()
         for p in self.bras.positions():
             if p.symbole not in self.bras.symboles():
-                continue     # marché fermé : au prochain passage
+                continue     # le marché est fermé, on verra au prochain passage
             if raison := plan["sorties"].get(p.id):
                 res = self.fermer(p, raison)
                 faits.append(f"{'fermé' if res.ok else 'ÉCHEC de fermeture'} {p.symbole} {p.profit:+.2f} ({raison})")
@@ -181,7 +181,7 @@ class Agent:
         return faits
 
     def cycle(self, demande: bool = True) -> str:
-        """Une analyse complète. demande=False : passage automatique, l'IA n'est réveillée que s'il y a une décision à prendre."""
+        """Une analyse complète. Avec demande=False c'est automatique, et on ne réveille l'IA que s'il y a une décision à prendre."""
         self.annuler = False
         self.suivre("balayage")
         self.bras.actualiser(historique=True)
@@ -206,7 +206,7 @@ class Agent:
             return "analyse annulée"
         self.reflexion = time.time()
         self.suivre("ordres")
-        self.bras.actualiser()   # l'IA a réfléchi : on contrôle avec les prix du moment
+        self.bras.actualiser()   # l'IA a mis du temps, du coup on revérifie avec les prix de maintenant
         if bloque := self.freins():
             resultats.append(bloque)
         else:
@@ -246,11 +246,11 @@ class Agent:
                 if time.time() >= prochaine:
                     prochaine = time.time() + self.r.minutes * 60
                     log.info("Analyse : %s", self.cycle(demande=False))
-                else:   # entre deux analyses, les freins veillent toujours
+                else:   # entre deux analyses, les freins surveillent encore
                     self.bras.actualiser()
                     self.freins()
                 if self.garde.state.halted and not self.bras.positions():
-                    return   # tout est fermé ; sinon on réessaie au prochain passage
+                    return   # tout est fermé, sinon on réessaie au prochain passage
             except KeyboardInterrupt:
                 self._dire("Agent arrêté. Les positions ouvertes gardent leur stop.")
                 return

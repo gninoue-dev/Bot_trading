@@ -1,11 +1,10 @@
-"""Connexion à MetaTrader 5 (HFM ou autre broker). Fonctionne sur Windows, terminal MT5 installé.
-
-Particularités gérées :
-- nom du symbole variable selon le type de compte (XAUUSD, XAUUSD.r, XAUUSDm, GOLD…) → détection auto ;
-- heure du serveur ≠ UTC (HFM : GMT+2 / GMT+3 en été) → décalage mesuré et corrigé ;
-- mode de remplissage accepté par le broker (FOK / IOC / RETURN) → détecté ;
-- distance minimale du stop (stops level) → stop éloigné si nécessaire ;
-- seuls les ordres portant notre « magic number » sont gérés : tes trades manuels ne sont jamais touchés.
+"""La connexion à MetaTrader 5 (HFM ou un autre). Marche sur Windows avec le terminal installé.
+Chaque courtier fait un peu à sa façon, du coup ce code s'occupe de :
+- trouver le nom de l'or (XAUUSD, XAUUSD.r, XAUUSDm, GOLD...) ;
+- corriger l'heure du serveur (HFM : GMT+2, GMT+3 en été) ;
+- trouver le mode d'ordre accepté (FOK / IOC / RETURN) ;
+- éloigner le stop s'il est trop près pour le courtier ;
+- toucher seulement aux ordres avec notre « magic number », jamais à tes trades à la main.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ class MT5Broker(Broker):
         self.offset_h = 0
         self._filling = None
 
-    # ── connexion ─────────────────────────────────────────
+    # La connexion
     def connect(self) -> None:
         kw = {}
         if self.cfg.terminal_path:
@@ -63,14 +62,14 @@ class MT5Broker(Broker):
         return min(gold, key=len)
 
     def _server_offset(self) -> int:
-        """Décalage heure serveur − UTC, arrondi à l'heure (la dernière cotation porte l'heure du serveur)."""
+        """Le décalage entre l'heure du serveur et UTC, arrondi à l'heure (le dernier prix porte l'heure du serveur)."""
         tick = self.mt5.symbol_info_tick(self.symbol)
         if tick is None or not tick.time:
             return 0
         diff = (tick.time - time.time()) / 3600
         return int(round(diff)) if abs(diff) < 14 else 0
 
-    # ── informations ──────────────────────────────────────
+    # Les informations
     def spec(self) -> SymbolSpec:
         s = self.mt5.symbol_info(self.symbol)
         return SymbolSpec(s.name, s.trade_tick_size, s.trade_tick_value, s.volume_min, s.volume_step, s.volume_max,
@@ -107,22 +106,22 @@ class MT5Broker(Broker):
         if rates is None or len(rates) == 0:
             raise RuntimeError(f"Pas de bougies {timeframe} : {self.mt5.last_error()}")
         df = pd.DataFrame(rates)
-        # heure serveur → UTC
+        # on passe de l'heure du serveur à UTC
         df.index = pd.to_datetime(df["time"], unit="s", utc=True) - pd.Timedelta(hours=self.offset_h)
         df = df.rename(columns={"tick_volume": "volume"})[["open", "high", "low", "close", "volume"]].astype(float)
-        return df.iloc[:-1]  # la dernière bougie est en cours : on ne décide que sur des bougies closes
+        return df.iloc[:-1]  # la dernière bougie n'est pas finie, on décide seulement sur les bougies fermées
 
     def positions(self) -> list[Position]:
         out = []
         for p in self.mt5.positions_get(symbol=self.symbol) or ():
             if p.magic != self.cfg.magic:
-                continue  # ce n'est pas un trade du bot
+                continue  # ce trade n'est pas à nous
             d = 1 if p.type == self.mt5.POSITION_TYPE_BUY else -1
             out.append(Position(p.ticket, d, p.volume, p.price_open, p.sl, p.tp,
                                 datetime.fromtimestamp(p.time, timezone.utc), p.profit))
         return out
 
-    # ── ordres ────────────────────────────────────────────
+    # Les ordres
     def _filling_mode(self):
         if self._filling is None:
             fm = self.mt5.symbol_info(self.symbol).filling_mode

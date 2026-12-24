@@ -1,4 +1,4 @@
-"""Interface : pilotage, serveur local, pont MetaTrader 5."""
+"""Teste l'interface : les commandes, le serveur et le pont MetaTrader 5."""
 import json
 import sys
 import threading
@@ -123,7 +123,7 @@ def test_serveur_ferme_aux_autres_sites(pilote):
     assert appel("../agent.py")[0] == 404 and appel("%2e%2e/agent.py")[0] == 404
     assert len(json.loads(appel("bougies/XAUUSD")[1])) == 140 and appel("bougies/../x")[1] == b"[]"
     assert appel("etat", Host="pirate.com")[0] == 403
-    assert appel("commande", b'{"quoi":"demarrer"}')[0] == 403                 # sans l'en-tête
+    assert appel("commande", b'{"quoi":"demarrer"}')[0] == 403                 # il manque l'en-tête
     assert appel("commande", b"[]", **{"X-Agent": "1"})[0] == 400
     assert pilote.commandes.empty()
     assert appel("commande", b'{"quoi":"pause"}', **{"X-Agent": "1"})[0] == 202 and pilote.commandes.get()["quoi"] == "pause"

@@ -1,4 +1,4 @@
-"""Mesures de performance d'un backtest (ce qui compte vraiment pour protéger ton capital)."""
+"""Les chiffres d'un backtest qui comptent vraiment pour protéger ton capital."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def summary(res: Result) -> dict:
     cagr = (final / res.initial) ** (1 / years) - 1 if final > 0 else -1.0
     dd = eq / eq.cummax() - 1
     max_dd = float(dd.min())
-    # plus longue période sous le plus haut
+    # le plus longtemps passé sous le plus haut
     under = dd < 0
     longest = 0
     if under.any():

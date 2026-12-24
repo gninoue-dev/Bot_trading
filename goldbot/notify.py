@@ -1,4 +1,4 @@
-"""Notifications Telegram (optionnelles) : entrées, sorties, alertes de risque, erreurs."""
+"""Les messages Telegram (si on veut) : entrées, sorties, alertes et erreurs."""
 
 from __future__ import annotations
 

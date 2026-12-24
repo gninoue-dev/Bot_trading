@@ -1,4 +1,4 @@
-"""Les freins : chaque décision de l'IA passe ici. Hors du plan ou hors des limites = pas d'ordre."""
+"""Les freins : chaque décision de l'IA passe ici. Si ce n'est pas dans le plan ou si c'est trop risqué, aucun ordre ne part."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def nombre(v) -> float:
 
 
 def paris(symbole: str, sens: int) -> set[tuple[str, int]]:
-    """Ce qu'un trade parie : acheter EURUSD, c'est EUR en hausse et USD en baisse. Les cryptos comptent ensemble."""
+    """Sur quoi un trade parie vraiment : acheter EURUSD, c'est EUR qui monte et USD qui baisse. Les cryptos comptent ensemble."""
     if symbole.startswith(CRYPTO):
         return {("CRYPTO", sens)}
     a, b = symbole[:3], symbole[3:6]
@@ -28,7 +28,7 @@ def paris(symbole: str, sens: int) -> set[tuple[str, int]]:
 
 
 def verifier_ouverture(a: dict, bras, plan: dict, r: Reglages, prudence: float = 1.0) -> tuple[str, int, float, float]:
-    """Renvoie (symbole, sens, volume, stop) ou lève ValueError avec la raison du refus. Sens et stop viennent du plan."""
+    """Rend (symbole, sens, volume, stop), ou une ValueError qui explique le refus. Le sens et le stop viennent du plan, pas de l'IA."""
     s = a.get("symbole")
     if s not in plan["entrees"]:
         raise ValueError("le plan ne prévoit pas ce trade")
@@ -65,11 +65,11 @@ def verifier_ouverture(a: dict, bras, plan: dict, r: Reglages, prudence: float =
 
 
 def sante(clos: list[dict]) -> float | None:
-    """TSSF (livre Forexagone) : note de santé sur les 50 derniers trades. Sous 1, la stratégie est en zone à risque."""
+    """TSSF (livre Forexagone) : une note de santé sur les 50 derniers trades. Sous 1, la stratégie devient risquée."""
     g = [c["gain"] for c in clos[-50:] if c["gain"]]
     gagnes, perdus = [x for x in g if x > 0], [-x for x in g if x < 0]
     if len(g) < 20:
-        return None      # trop peu de trades pour conclure
+        return None      # pas encore assez de trades pour juger
     if not perdus:
         return 9.99
     pct = 100 * len(gagnes) / len(g)
@@ -80,7 +80,7 @@ def sante(clos: list[dict]) -> float | None:
 
 
 def verifier_stop(a: dict, bras) -> tuple[int, float]:
-    """Un stop ne peut que se rapprocher du prix : l'IA ne peut jamais agrandir une perte."""
+    """Un stop peut seulement se rapprocher du prix, du coup l'IA ne peut jamais agrandir une perte."""
     p = next((p for p in bras.positions() if p.id == a.get("id")), None)
     if p is None:
         raise ValueError("position inconnue")

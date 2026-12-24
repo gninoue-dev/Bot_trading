@@ -1,16 +1,13 @@
-"""Suivi de tendance par cassure de canal (H4 ou D1) — la famille des « Turtles ».
-
-Idée : acheter un nouveau plus haut de N bougies, vendre un nouveau plus bas, et
-laisser courir les gains avec un stop suiveur. Peu de trades, gains rares mais
-gros : une approche qui a historiquement bien marché sur l'or, actif à tendances.
-
-- Entrée : clôture au-dessus du plus haut des `entry` bougies précédentes (ou sous le plus bas).
-- Filtre : prix du bon côté de l'EMA longue (on ne joue que dans le sens de la tendance de fond).
-- Filtre de régime (activé par défaut) : on n'achète que si le prix est au-dessus de sa moyenne
-  200 jours et on ne vend que s'il est en dessous. Validé en walk-forward : profit factor 1,50 → 1,76.
-- Stop initial : `sl_atr` ATR ; sortie : cassure inverse du canal `exit` OU stop suiveur ATR.
-
-Réglages par défaut = ceux que le walk-forward H4 a choisis presque à chaque fenêtre (20 / 10 / 200 / 2,0).
+"""Suivre la tendance quand le prix casse son plus haut (H4 ou D1), comme les « Turtles ».
+L'idée : on achète un nouveau plus haut de N bougies, on vend un nouveau plus bas, et
+on laisse courir les gains avec un stop qui suit. Il y a peu de trades, les gains sont rares mais
+gros. Ça a plutôt bien marché sur l'or dans le passé, parce qu'il fait de longues tendances.
+- Entrée : la bougie ferme au-dessus du plus haut des `entry` bougies d'avant (ou sous le plus bas).
+- Filtre : le prix est du bon côté de l'EMA longue (on va seulement dans le sens de la tendance).
+- Filtre 200 jours (activé au départ) : on achète seulement au-dessus de la moyenne
+200 jours et on vend seulement en dessous. En walk-forward le profit factor passe de 1,50 à 1,76.
+- Stop de départ : `sl_atr` ATR ; sortie : cassure dans l'autre sens du canal `exit` OU stop qui suit.
+Les réglages de départ sont ceux que le walk-forward H4 a choisis presque à chaque fois (20 / 10 / 200 / 2,0).
 """
 
 from __future__ import annotations
@@ -41,7 +38,7 @@ class DonchianTrend(Strategy):
         long_ = (df["close"] > hi) & (df["close"] > trend)
         short = (df["close"] < lo) & (df["close"] < trend)
         if p.get("regime_filter"):
-            # régime de fond journalier (EMA 200 jours) : on ne joue que dans son sens
+            # la tendance de fond (EMA 200 jours) : on va seulement dans son sens
             d1 = higher_tf(df, "1D", lambda b: ema(b["close"], 200)) if _intraday(df) else ema(df["close"], 200)
             d1_up = df["close"] > d1
             long_ &= d1_up | d1.isna()

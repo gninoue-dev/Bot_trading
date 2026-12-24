@@ -1,1 +1,1 @@
-"""Agent de trading : une IA décide, le code observe le marché, exécute et limite les pertes."""
+"""L'agent de trading : l'IA propose, et le code regarde le marché, passe les ordres et limite les pertes."""

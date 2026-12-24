@@ -1,8 +1,9 @@
-// Lit l'état de l'agent chaque seconde et l'affiche. Les textes passent par textContent, jamais par du HTML.
+/* Ce code permet de lire l'état de l'agent chaque seconde et de l'afficher.
+   J'ai utilisé textContent partout, comme ça un texte ne peut jamais devenir du HTML. */
 import { creerRoue, base } from "./roue.js";
 import { ia, portrait } from "./mascottes.js";
 const $ = id => document.getElementById(id);
-const demo = globalThis.DEMO;   // visuel de démonstration, sans agent derrière
+const demo = globalThis.DEMO;   // juste pour montrer la page, sans agent derrière
 let e = {}, affiche = null, manuel = false, decalage = 0, dernierAvis = 0, premier = true, bougies = [], releve = 0;
 
 const el = (nom, texte = "", classe = "", ...enfants) => { const x = document.createElement(nom); if (texte !== "") x.textContent = texte; if (classe) x.className = classe; x.append(...enfants); return x; };
@@ -18,13 +19,13 @@ async function commande(quoi, plus = {}) {
   try { const r = await fetch("commande", { method: "POST", headers: { "X-Agent": "1" }, body: JSON.stringify({ quoi, ...plus }) }); if (!r.ok) throw 0; }
   catch { avis("Le bot ne répond pas. Vérifie que sa fenêtre est toujours ouverte.", false); }
 }
-function confirmer(b, texte, action) {   // deuxième clic demandé
+function confirmer(b, texte, action) {   // il faut cliquer une deuxième fois
   if (b.dataset.sur) { delete b.dataset.sur; b.textContent = b.dataset.nom; action(); return; }
   b.dataset.sur = 1; b.dataset.nom = b.textContent; b.textContent = texte;
   setTimeout(() => { if (b.dataset.sur) { delete b.dataset.sur; b.textContent = b.dataset.nom; } }, 4000);
 }
 
-// Chiffres du capital, en pixels comme les personnages
+// les chiffres du capital, en pixels comme les personnages
 const F = { "0": ["111", "101", "101", "101", "111"], "1": ["010", "110", "010", "010", "111"], "2": ["111", "001", "111", "100", "111"], "3": ["111", "001", "111", "001", "111"], "4": ["101", "101", "111", "001", "001"], "5": ["111", "100", "111", "001", "111"], "6": ["111", "100", "111", "101", "111"], "7": ["111", "001", "010", "010", "010"], "8": ["111", "101", "111", "101", "111"], "9": ["111", "101", "111", "001", "111"], ",": ["0", "0", "0", "1", "1"], "-": ["000", "000", "111", "000", "000"], "$": ["01110", "10100", "01110", "00101", "11110"], " ": ["0", "0", "0", "0", "0"] };
 let montre = null, fil = 0;
 function chiffres(v, sens) {
@@ -41,7 +42,7 @@ function capital(v) {
 function graphe() {
   const t = $("bougies"), k = devicePixelRatio, L = t.clientWidth, H = t.clientHeight, g = t.getContext("2d"); t.width = L * k; t.height = H * k; g.scale(k, k); if (!bougies.length || !L) return;
   const n = Math.min(bougies.length, Math.floor((L - 80) / 7)), D = bougies.length - n, v = bougies.slice(D), p = (e.positions ?? []).find(q => q.symbole === affiche), plan = e.plan?.[affiche]?.strategie, c = bougies.map(b => b[4]);
-  const lignes = [];   // ce que regarde la stratégie de cet actif
+  const lignes = [];   // ce que la stratégie regarde sur cet actif
   if (plan === "Tortues") lignes.push(["Plus haut 55 j", "#ffe066", i => i < 55 ? null : Math.max(...c.slice(i - 55, i))], ["Plus bas 20 j", "#ff8f4d", i => i < 20 ? null : Math.min(...bougies.slice(i - 20, i).map(b => b[3]))]);
   else lignes.push(["Moyenne 50 j", "#38d6c4", i => i < 50 ? null : c.slice(i - 49, i + 1).reduce((a, b) => a + b) / 50]);
   let bas = Math.min(...v.map(b => b[3]), ...(p ? [p.stop, p.entree] : [])), haut = Math.max(...v.map(b => b[2]), ...(p ? [p.entree] : [])); const m = (haut - bas) * .06; bas -= m; haut += m;
@@ -55,7 +56,7 @@ function graphe() {
 }
 async function charger(force) {
   if (!affiche || (!force && Date.now() - releve < 60000)) return; releve = Date.now(); const s = affiche;
-  try { const b = demo ? demo.bougies(s) : await (await fetch("bougies/" + encodeURIComponent(s))).json(); if (s === affiche) { bougies = b; graphe(); } } catch { /* prochain essai dans une minute */ }
+  try { const b = demo ? demo.bougies(s) : await (await fetch("bougies/" + encodeURIComponent(s))).json(); if (s === affiche) { bougies = b; graphe(); } } catch { /* on réessaie dans une minute */ }
 }
 function montrer(s) { if (!s || s === affiche) return; affiche = s; roue.choisir(base(s)); $("choix").value = s; bougies = []; charger(true); }
 const roue = creerRoue($("roue"), p => {
@@ -101,7 +102,7 @@ function dessiner(n) {
   const q = e.plan[affiche]; if (affiche) $("gTitre").textContent = `${affiche} ${prix(e.actifs[affiche]?.prix ?? 0)}` + (q ? `, ${q.strategie}${e.signaux.includes(affiche) ? " : signal" : ""}${portee(q) ? "" : `, demande environ ${argent(Math.ceil(q.capital_min / 10) * 10).replace(",00", "")}`}` : ", surveillé, non tradé");
   charger(); const loin = Object.values(e.plan).filter(p => !portee(p)).length, type = e.compte_cent ? "cent" : "standard", depart = e.depart ?? e.capital;
   $("depart").hidden = e.mode !== "simulation"; if (document.activeElement !== $("montant") && dit.depart !== e.depart) { dit.depart = e.depart; $("montant").value = e.depart; }
-  // Le test fait avec le capital le plus proche de celui de l'utilisateur
+  // on prend le test fait avec le capital le plus proche de celui de la personne
   const cle = Object.keys(e.epreuve ?? {}).filter(k => k.startsWith(type + " ")).sort((a, b) => Math.abs(Math.log(a.split(" ")[1] / depart)) - Math.abs(Math.log(b.split(" ")[1] / depart)))[0], t = e.epreuve?.[cle];
   $("epreuve").textContent = e.mode === "mt5" && loin > Object.keys(e.plan).length / 2 ? "Ton capital est trop petit pour la plupart des actifs du plan sur ce compte. Un compte « cent » les rend accessibles."
     : t?.trades ? `Test depuis 2020 avec ${cle.split(" ")[1]} $ (compte ${type}) : ${pc(t.annuel, "+")} par an, pire baisse ${pc(t.baisse)}, ${pc(t.reussite)} de trades gagnants. Le passé ne garantit rien.` : "";

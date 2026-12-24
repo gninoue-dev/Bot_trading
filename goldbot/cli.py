@@ -1,13 +1,12 @@
-"""Ligne de commande : goldbot <commande>.
-
-  goldbot backtest [--tf H4] [--risk 0.01] [--csv fichier]   → rapport HTML dans reports/
-  goldbot walkforward [--tf H4]                              → validation hors échantillon + Monte Carlo
-  goldbot fetch --source mt5 --tf H4                         → télécharge l'historique de TON broker
-  goldbot run                                                → lance le bot (mode du config.toml)
-  goldbot check                                              → diagnostic du compte (capital suffisant ? compte cent ?)
-  goldbot agent interface | tester | scan | une-fois | tourner | statut | reprendre → agent IA sur tout le marché
-  goldbot status | reset                                     → état des garde-fous / redémarrage après arrêt
-  Petit compte (compte cent) : goldbot --config config/petit_compte.example.toml backtest --tf H1 --capital 1000
+"""Les commandes du terminal : goldbot <commande>.
+goldbot backtest [--tf H4] [--risk 0.01] [--csv fichier]   → un rapport HTML dans reports/
+goldbot walkforward [--tf H4]                              → teste sur des périodes jamais vues, plus Monte Carlo
+goldbot fetch --source mt5 --tf H4                         → télécharge l'historique de TON courtier
+goldbot run                                                → lance le bot (mode du config.toml)
+goldbot check                                              → dit si ton compte peut trader (capital, compte cent)
+goldbot agent interface | tester | scan | une-fois | tourner | statut | reprendre → l'agent IA sur tout le marché
+goldbot status | reset                                     → l'état des limites / repartir après un arrêt
+Petit compte (compte cent) : goldbot --config config/petit_compte.example.toml backtest --tf H1 --capital 1000
 """
 
 from __future__ import annotations
@@ -112,7 +111,7 @@ def cmd_run(args) -> None:
 
 
 def cmd_check(args) -> None:
-    """Diagnostic du compte : le bot peut-il trader avec ce capital, ce compte, ce stop ?"""
+    """Est-ce que le bot peut trader avec ce capital, ce compte et ce stop ?"""
     from .broker.mt5 import MT5Broker
     from .live import Engine
     cfg = load(args.config)
@@ -180,7 +179,7 @@ def cmd_agent(args) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    for flux in (sys.stdout, sys.stderr):   # une console Windows ancienne ne doit pas planter sur un accent
+    for flux in (sys.stdout, sys.stderr):   # une vieille console Windows plantait sur les accents
         if hasattr(flux, "reconfigure"):
             flux.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(prog="goldbot", description="Bot de trading sur l'or (XAUUSD)")

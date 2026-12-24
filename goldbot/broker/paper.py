@@ -1,8 +1,7 @@
-"""Broker simulé : rejoue des bougies (ou suit des prix réels) sans argent en jeu.
-
-Sert à deux choses :
-- tester le moteur réel de bout en bout sans MetaTrader (tests automatiques, Linux) ;
-- le mode « paper » : faire tourner le bot plusieurs semaines sur de vrais prix avant le réel.
+"""Un faux courtier qui rejoue des bougies (ou suit les vrais prix) sans argent.
+Il sert à deux choses :
+- tester le vrai moteur du début à la fin sans MetaTrader ;
+- faire tourner le bot plusieurs semaines sur de vrais prix avant de passer au réel.
 """
 
 from __future__ import annotations
@@ -25,12 +24,12 @@ class PaperBroker(Broker):
         self.cash = initial
         self.spread = spread
         self.contract = contract
-        self.cursor = 0           # index de la bougie EN COURS (les précédentes sont closes)
+        self.cursor = 0           # la bougie EN COURS, celles d'avant sont fermées
         self._pos: list[Position] = []
         self._next = 1
         self.history: list[dict] = []
 
-    # le temps avance quand le test (ou le mode paper) appelle step()
+    # le temps avance seulement quand on appelle step()
     def step(self) -> bool:
         self._check_stops()
         if self.cursor + 1 >= len(self.data):
@@ -109,7 +108,7 @@ class PaperBroker(Broker):
         return OrderResult(False, message="position introuvable")
 
     def _check_stops(self) -> None:
-        """Pendant la bougie en cours : stop / objectif touchés ? (stop prioritaire, comme le backtest)."""
+        """Est-ce que le stop ou l'objectif est touché dans cette bougie ? (le stop d'abord, comme dans le backtest)."""
         bar = self._bar()
         half = self.spread / 2
         for p in list(self._pos):

@@ -1,8 +1,7 @@
-"""Banc d'essai : rejoue le plan de trading jour par jour sur les vrais prix depuis 2006.
-
-Mêmes règles que l'agent (risque par trade, risque total, nombre de positions). Entrée à l'ouverture du lendemain, écart
-achat/vente et frais de nuit payés, stop exécuté à l'ouverture si le prix a sauté par-dessus. L'IA n'est pas rejouée :
-elle connaît déjà une partie de ce passé, le résultat serait trop beau. On mesure donc le plan, pas ses choix.
+"""Ce code permet de rejouer le plan jour par jour sur les vrais prix depuis 2006.
+On garde les mêmes règles que l'agent. On entre à l'ouverture du lendemain, on paie l'écart achat/vente et les frais de nuit,
+et si le prix saute par-dessus le stop on sort au prix d'ouverture. Je ne rejoue pas l'IA, parce qu'elle connaît déjà
+une partie de ce passé et le résultat serait trop beau. On mesure donc le plan, pas ses choix.
 """
 
 from __future__ import annotations
@@ -20,7 +19,7 @@ from .marche import CRYPTO, LOT_MIN, YAHOO, ecart, en_parallele, yahoo
 from .plan import JOURS_MIN, strategie, tableau
 from .reglages import Reglages
 
-FRAIS_NUIT = {"crypto": .15, "autre": .04}   # par an, sur la valeur engagée
+FRAIS_NUIT = {"crypto": .15, "autre": .04}   # par an, sur ce qu'on a engagé
 
 
 def historique(dossier: Path | None = None) -> dict[str, pd.DataFrame]:
@@ -41,7 +40,7 @@ def rejouer(jours: dict, r: Reglages | None = None, depuis: str = "2006", avant:
     for s, j in jours.items():
         if len(j) < JOURS_MIN:
             continue
-        t = tableau(j, strategie(s)).shift()          # on agit le lendemain du signal
+        t = tableau(j, strategie(s)).shift()          # on voit le signal aujourd'hui, on agit demain
         x = j[["open", "high", "low", "close"]].join(t).iloc[JOURS_MIN:].assign(s=s)
         x.index = x.index.normalize()
         lignes.append(x)
@@ -60,7 +59,7 @@ def rejouer(jours: dict, r: Reglages | None = None, depuis: str = "2006", avant:
 
     for date, g in t.groupby(level=0):
         g = list(g.itertuples())
-        for x in g:                                    # sorties et stops d'abord
+        for x in g:                                    # d'abord les sorties et les stops
             if p := pos.get(x.s):
                 if x.sortie is True:
                     clore(p, x.open * (1 - ecart(x.s) / 2), date)
@@ -77,7 +76,7 @@ def rejouer(jours: dict, r: Reglages | None = None, depuis: str = "2006", avant:
             valeur = solde + sum((p["c"] - p["e"]) * p["v"] for p in pos.values())
             mise = min(valeur * r.risque_max, valeur * r.risque_total_max - risque)
             v = mise / (e - x.stop)
-            if lots:                                   # arrondi au lot inférieur, comme sur un vrai compte
+            if lots:                                   # arrondi en dessous, comme sur un vrai compte
                 v = np.floor(v / (LOT_MIN[x.s] * lots) + 1e-9) * LOT_MIN[x.s] * lots
                 sautes += mise > 0 and v <= 0
             if mise > 0 and v > 0:

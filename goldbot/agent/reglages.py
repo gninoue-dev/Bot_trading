@@ -1,4 +1,4 @@
-"""Réglages de l'agent (config/agent.toml, sinon config/agent.example.toml)."""
+"""Les réglages de l'agent (config/agent.toml, sinon config/agent.example.toml)."""
 
 from __future__ import annotations
 
@@ -12,19 +12,19 @@ from ..config import ROOT, MT5Config, RiskConfig
 @dataclass
 class Reglages:
     mode: str = "simulation"          # simulation | mt5
-    compte_reel: bool = False         # à activer soi-même : sinon seul un compte démo MT5 est accepté
+    compte_reel: bool = False         # à activer soi-même, sinon on accepte seulement un compte démo MT5
     capital_simulation: float = 1000.0
-    compte_cent: bool = True          # simulation avec les lots d'un compte « cent » (100 fois plus petits)
-    minutes: int = 60                 # temps entre deux analyses
+    compte_cent: bool = True          # pour simuler les lots d'un compte « cent » (100 fois plus petits)
+    minutes: int = 60                 # le temps entre deux analyses
     ia: str = "claude"
     modele: str = ""
     commande: list[str] = field(default_factory=list)
     delai_ia: int = 300
-    risque_max: float = 0.01          # par trade
-    risque_total_max: float = 0.03    # toutes positions ouvertes
+    risque_max: float = 0.01          # pour un seul trade
+    risque_total_max: float = 0.03    # pour toutes les positions ouvertes
     positions_max: int = 4
     perte_jour_max: float = 0.03
-    baisse_max: float = 0.12          # depuis le plus haut : tout est fermé et l'agent s'arrête
+    baisse_max: float = 0.12          # depuis le plus haut : on ferme tout et l'agent s'arrête
     symboles: list[str] = field(default_factory=list)   # vide = tout le marché
     mt5: MT5Config = field(default_factory=MT5Config)
     notify: dict = field(default_factory=dict)

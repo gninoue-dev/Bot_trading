@@ -1,4 +1,4 @@
-"""Interface commune des brokers : le moteur ne sait pas s'il parle à MT5 ou au simulateur."""
+"""Ce que tous les courtiers doivent savoir faire. Le moteur ne sait pas s'il parle à MT5 ou au simulateur."""
 
 from __future__ import annotations
 

@@ -1,7 +1,6 @@
-"""Le cerveau : n'importe quelle IA qui se lance dans un terminal, avec son propre abonnement et sans clé API.
-
-L'IA reçoit un texte sur son entrée et répond par un objet JSON. Elle n'a aucun outil : elle ne touche jamais
-au compte directement, elle propose, et controle.py vérifie chaque proposition.
+"""Le cerveau : n'importe quelle IA qui se lance dans un terminal, avec l'abonnement de la personne et sans clé API.
+L'IA reçoit un texte et répond en JSON. Elle n'a aucun outil, du coup elle ne touche jamais au compte :
+elle propose, et controle.py vérifie tout.
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ SCHEMA = {
             "properties": {"type": {"type": "string", "enum": ["ouvrir"]}, "symbole": {"type": "string"},
                            "risque_pct": {"type": "number"}, "raison": {"type": "string"}}}}}}
 
-# {modele} est retiré avec son option quand aucun modèle n'est choisi
+# si aucun modèle n'est choisi, on enlève {modele} et son option
 COMMANDES = {
     "claude": ["claude", "-p", "--output-format", "json", "--tools", "", "--setting-sources", "", "--strict-mcp-config",
                "--no-session-persistence", "--json-schema", json.dumps(SCHEMA), "--model", "{modele}"],
@@ -31,7 +30,7 @@ COMMANDES = {
     "deepseek": ["opencode", "run", "-m", "{modele}"],
     "local": ["ollama", "run", "{modele}"],
 }
-# Pour connecter chaque IA : ce que l'utilisateur installe et tape une seule fois
+# ce qu'il faut installer et taper une seule fois pour connecter chaque IA
 CONNEXION = {"claude": "npm install -g @anthropic-ai/claude-code, puis : claude auth login",
              "chatgpt": "npm install -g @openai/codex, puis : codex login",
              "gemini": "npm install -g @google/gemini-cli, puis : gemini",
@@ -42,7 +41,7 @@ MODELES = {"deepseek": "opencode/deepseek-v4.1-flash-free", "local": "deepseek-r
 
 
 def extraire(texte: str) -> dict:
-    """Dernier objet JSON contenant « actions », même entouré de texte ou dans l'enveloppe d'un outil."""
+    """Cherche le dernier objet JSON avec « actions », même s'il y a du texte autour."""
     lecteur, trouve, i = json.JSONDecoder(), None, 0
     while (i := texte.find("{", i)) >= 0:
         try:
@@ -75,7 +74,7 @@ class Cerveau:
         self.processus: subprocess.Popen | None = None
         for mot in commande or COMMANDES[ia]:
             if mot == "{modele}" and not modele:
-                self.commande.pop()   # l'option -m sans valeur
+                self.commande.pop()   # l'option -m toute seule, sans valeur
             else:
                 self.commande.append(mot.replace("{modele}", modele))
 
@@ -83,10 +82,10 @@ class Cerveau:
         exe = shutil.which(self.commande[0])
         if not exe:
             raise FileNotFoundError(f"« {self.commande[0]} » n'est pas installé sur ce PC")
-        # Pas de clé API : l'outil utilise le compte avec lequel tu es connecté
+        # pas de clé API : on utilise le compte déjà connecté dans l'outil
         env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and k != "CLAUDECODE"}
-        env["PYTHONUTF8"] = "1"   # Windows : une IA écrite en Python doit répondre avec les bons accents
-        with tempfile.TemporaryDirectory() as vide:   # dossier vide : l'IA ne voit aucun fichier du projet
+        env["PYTHONUTF8"] = "1"   # sous Windows, sans ça les accents arrivaient abîmés
+        with tempfile.TemporaryDirectory() as vide:   # on la lance dans un dossier vide, du coup elle ne voit aucun fichier du projet
             p = self.processus = subprocess.Popen([exe, *self._arguments(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                   stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=vide, env=env)
             try:
@@ -102,15 +101,15 @@ class Cerveau:
         return extraire(sortie)
 
     def arreter(self) -> None:
-        """Coupe une réflexion en cours."""
+        """Arrête l'IA pendant qu'elle réfléchit."""
         if p := self.processus:
-            if os.name == "nt":   # sous Windows, l'outil peut être un script qui lance un autre programme
+            if os.name == "nt":   # sous Windows l'outil est parfois un script qui lance un autre programme, il faut arrêter les deux
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
             else:
                 p.kill()
 
     def _arguments(self, exe: str) -> list[str]:
-        """Un script .cmd de Windows abîme les guillemets du schéma : on le retire, il est déjà dans la demande."""
+        """un script .cmd de Windows abîme les guillemets du schéma, du coup on l'enlève : il est déjà dans la demande"""
         a = self.commande[1:]
         if exe.lower().endswith((".cmd", ".bat")) and "--json-schema" in a:
             i = a.index("--json-schema")

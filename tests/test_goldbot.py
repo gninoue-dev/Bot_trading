@@ -1,4 +1,4 @@
-"""Tests de GoldBot. Lancer : .venv/bin/python -m pytest -q"""
+"""Les tests de GoldBot. Pour lancer : .venv/bin/python -m pytest -q"""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from goldbot.strategies.base import Management, Strategy
 
 
 def synthetic(n: int = 3000, seed: int = 3, freq: str = "4h") -> pd.DataFrame:
-    """Marché synthétique avec tendances et retournements (pas besoin d'internet)."""
+    """Un faux marché avec des tendances et des retournements (pas besoin d'internet)."""
     rng = np.random.default_rng(seed)
     drift = np.repeat(rng.choice([-1, 1], size=n // 300 + 1) * 0.8, 300)[:n]
     ret = drift + rng.normal(0, 6, n)
@@ -31,7 +31,7 @@ def synthetic(n: int = 3000, seed: int = 3, freq: str = "4h") -> pd.DataFrame:
     return pd.DataFrame({"open": open_, "high": high, "low": low, "close": close, "volume": 1000.0}, index=idx)
 
 
-# ── pas de regard vers le futur ───────────────────────────
+# On ne regarde jamais le futur
 
 @pytest.mark.parametrize("strategy", [DonchianTrend(), TrendPullback(), SessionBreakout()])
 def test_signals_never_use_future_bars(strategy):
@@ -44,10 +44,10 @@ def test_signals_never_use_future_bars(strategy):
     np.testing.assert_allclose(a["sl"].to_numpy(), b["sl"].to_numpy(), equal_nan=True)
 
 
-# ── backtest pessimiste ───────────────────────────────────
+# Le backtest reste pessimiste
 
 class OneShot(Strategy):
-    """Un seul achat à la bougie 1, stop/objectif fixes : pour vérifier l'exécution."""
+    """Un seul achat à la bougie 1 avec un stop et un objectif fixes, pour vérifier l'exécution."""
 
     def __init__(self, sl: float, tp: float):
         super().__init__("oneshot", {}, Management(exit_on_opposite=False))
@@ -99,7 +99,7 @@ def test_costs_reduce_profit():
 
 
 def test_swaps_triple_on_wednesday_none_on_weekend():
-    # position longue tenue du lundi au lundi suivant (H1) : 5 rollovers en semaine, dont mercredi ×3 = 7 nuits
+    # un achat gardé du lundi au lundi suivant (H1) : 5 passages en semaine, dont mercredi ×3 = 7 nuits
     idx = pd.date_range("2024-01-08 00:00", "2024-01-15 23:00", freq="1h", tz="UTC")
     idx = idx[(idx.weekday < 5)]
     px = np.full(len(idx), 100.0)
@@ -111,7 +111,7 @@ def test_swaps_triple_on_wednesday_none_on_weekend():
     assert t["swap"] == pytest.approx(-per_night * 8, rel=0.02)   # lun, mar, mer×3, jeu, ven(→ lundi), + lundi soir
 
 
-# ── garde-fous ────────────────────────────────────────────
+# Les limites
 
 SPEC = SymbolSpec("XAUUSD", 0.01, 1.0, 0.01, 0.01, 50.0, 2, 0, 0.01)
 
@@ -151,7 +151,7 @@ def test_config_refuses_crazy_risk(tmp_path):
         load(p)
 
 
-# ── moteur réel rejoué ≈ backtest ─────────────────────────
+# Le vrai moteur rejoué doit donner à peu près le backtest
 
 def test_engine_replay_matches_backtest():
     import logging
@@ -175,7 +175,7 @@ def test_engine_replay_matches_backtest():
     assert abs(len(br.history) - n_bt) <= max(3, 0.15 * n_bt)
 
 
-# ── connexion MetaTrader 5 (faux module) ──────────────────
+# La connexion à MetaTrader 5, avec un faux module
 
 class FakeMT5:
     TIMEFRAME_M15, TIMEFRAME_M30, TIMEFRAME_H1, TIMEFRAME_H4, TIMEFRAME_D1 = 15, 30, 16385, 16388, 16408
@@ -190,7 +190,7 @@ class FakeMT5:
         import time
         self.sent = []
         self.requotes = 1
-        self.now = time.time() + 3 * 3600   # serveur HFM à GMT+3
+        self.now = time.time() + 3 * 3600   # le serveur HFM est à GMT+3
 
     def initialize(self, **kw): return True
     def shutdown(self): pass
@@ -239,13 +239,13 @@ def test_mt5_broker_detects_symbol_offset_and_sends_safe_orders():
     assert req["sl"] <= 4200.4 - 0.55 + 1e-6, "stop éloigné pour respecter le stops level du broker"
 
 
-# ── petits comptes (dès 10 $ sur compte cent) ─────────────
+# Les petits comptes (dès 10 $ sur un compte cent)
 
 def test_small_account_min_lot_cap():
-    # 10 $ en compte cent = 1 000 USC ; stop de 38 $ → 0,01 lot perd 38 USC = 3,8 %
+    # 10 $ sur un compte cent = 1 000 USC ; avec un stop de 38 $, 0,01 lot perd 38 USC = 3,8 %
     assert position_size(1_000, 0.01, 38, SPEC, max_risk_min_lot=0.05) == pytest.approx(0.01)
     assert position_size(1_000, 0.01, 76, SPEC, max_risk_min_lot=0.05) == 0.0, "7,6 % > plafond 5 % : refusé"
-    # compte standard de 10 $ : jamais de trade
+    # un compte standard de 10 $ ne peut jamais trader
     assert position_size(10, 0.01, 38, SPEC, max_risk_min_lot=0.08) == 0.0
 
 
@@ -288,7 +288,7 @@ def test_small_cent_account_trades_with_min_lot_only():
 
 
 def test_margin_check_blocks_when_leverage_too_low():
-    eng, br = _small_engine("USC", 1000, leverage=1)   # 0,01 lot d'or ≈ 2 000 USC de marge à 1:1
+    eng, br = _small_engine("USC", 1000, leverage=1)   # 0,01 lot d'or demande environ 2 000 USC de marge à 1:1
     while True:
         eng.tick()
         if not br.step():

@@ -1,5 +1,5 @@
-// La roue : l'IA au centre, les étapes de son travail autour, les actifs sur le bord.
-// Tout ce qui bouge vient de l'agent : le faisceau montre l'étape en cours, l'arc d'une pièce sa distance au prochain signal.
+/* La roue : l'IA au milieu, les étapes de son travail autour et les actifs sur le bord.
+   Rien n'est décoratif : le faisceau montre l'étape en cours, et l'arc d'une pièce dit si son signal est proche. */
 import { dessiner, ia } from "./mascottes.js";
 const TAU = Math.PI * 2, GAIN = "#2ee6a0", PERTE = "#ff5470", BLEU = "#5b8cff";
 const ETAPES = [["Prix", "#4fd0ff", "balayage"], ["Tendance", "#5b8cff", "balayage"], ["Tortues", "#ffb84d", "balayage"], ["RSI-2", "#c77bff", "balayage"], ["Moyenne 200 j", "#38d6c4", "balayage"],
@@ -8,7 +8,7 @@ const PIECES = [["XAUUSD", "Or", "#f5c04a"], ["USD", "$", "#7fc48d"], ["BTCUSD",
   ["XAGUSD", "Ag", "#c5d0de"], ["CHF", "Fr", "#ff6b6b"], ["SOLUSD", "◎", "#a978ff"], ["CAD", "C$", "#ff9d7a"], ["NAS100", "100", "#3fbde8"], ["AUD", "A$", "#7ed957"], ["XRPUSD", "XRP", "#9fb4c8"], ["US30", "30", "#e8c35a"], ["NZD", "N$", "#4fd0b8"]];
 const calme = matchMedia("(prefers-reduced-motion: reduce)");
 
-export function base(s) {   // nom du courtier -> pièce
+export function base(s) {   // le nom chez le courtier -> la pièce
   const u = s.toUpperCase();
   for (const [m, p] of [[/^(XAU|GOLD)/, "XAUUSD"], [/^(XAG|SILVER)/, "XAGUSD"], [/500|^SPX/, "US500"], [/NAS|USTEC|US100|NDX/, "NAS100"], [/^(US30|DJ30|WS30)/, "US30"]]) if (m.test(u)) return p;
   return PIECES.find(p => p[0].length === 6 && u.startsWith(p[0]))?.[0] ?? s;
@@ -59,30 +59,30 @@ export function creerRoue(toile, choisir) {
     const M = ia(e.ia), phase = e.phase, agit = ["balayage", "réflexion", "ordres"].includes(phase), dort = !e.actif && !agit;
     tour += dt * (phase === "balayage" ? .16 : .025); fete = Math.max(0, fete - dt); chute = Math.max(0, chute - dt);
     g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); g.clearRect(0, 0, L, H);
-    // Fond : halo de la couleur de l'IA et grille de points
+    // le fond : une lumière de la couleur de l'IA et une grille de points
     const fond = g.createRadialGradient(cx, cy, R * .1, cx, cy, R * 1.7); fond.addColorStop(0, M.couleur + "2e"); fond.addColorStop(.5, "#1a255022"); fond.addColorStop(1, "#0c112200"); g.fillStyle = fond; g.fillRect(0, 0, L, H);
     g.fillStyle = "#6f86d022"; for (let x = 14; x < L; x += 28) for (let y = 14; y < H; y += 28) g.fillRect(x, y, 1.5, 1.5);
     if (fete) { g.save(); g.translate(cx, cy); g.rotate(t * .25); g.fillStyle = GAIN + "14"; for (let i = 0; i < 14; i++) { g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, L, i / 14 * TAU, (i + .45) / 14 * TAU); g.fill(); } g.restore();
       g.strokeStyle = GAIN; for (let k = 0; k < 3; k++) { const r = ((3.2 - fete) * .8 + k * .33) % 1; g.globalAlpha = 1 - r; g.lineWidth = 3; cercle(cx, cy, R * (.5 + r * 1.4)); g.stroke(); } g.globalAlpha = 1; }
 
-    // Anneau : part des actifs qui montent, comme un égaliseur
+    // l'anneau montre combien d'actifs montent, comme un égaliseur
     const vals = Object.values(e.actifs ?? {}), hausse = vals.length ? vals.filter(a => a.var_1j > 0).length / vals.length : .5;
     for (let i = 0; i < 120; i++) {
       const a = i / 120 * TAU - TAU / 4, vert = i / 120 < hausse, b = (fixe ? .5 : .5 + .5 * Math.sin(i * .7 + t * (agit ? 9 : 2.2)) * Math.sin(i * .23 - t * 1.7)) * (agit ? 1 : .6), r = R * .78, r2 = r + R * (.035 + .055 * b);
       g.strokeStyle = vert ? GAIN : "#6f7fc8"; g.globalAlpha = .35 + .65 * b; g.lineWidth = Math.max(1.6, R * .012); g.beginPath(); g.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); g.stroke();
     }
     g.globalAlpha = 1;
-    // Arc extérieur : temps écoulé avant la prochaine analyse
+    // l'arc du bord avance jusqu'à la prochaine analyse
     if (e.actif && e.prochaine) { const u = Math.max(.002, Math.min(1, 1 - (e.prochaine - Date.now() / 1000) / (e.minutes * 60))), a = u * TAU - TAU / 4; g.save(); lueur(GAIN, 16); g.strokeStyle = GAIN; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, R * 1.2, -TAU / 4, a); g.stroke(); g.fillStyle = "#fff"; cercle(cx + Math.cos(a) * R * 1.2, cy + Math.sin(a) * R * 1.2, 5); g.fill(); g.restore(); }
-    // Balayage façon radar et visée
+    // le balayage, comme un radar
     if (phase === "balayage") { const a = fixe ? 0 : t * 2.4; if (g.createConicGradient) { const c = g.createConicGradient(a, cx, cy); c.addColorStop(0, "#4fd0ff00"); c.addColorStop(.86, "#4fd0ff00"); c.addColorStop(1, "#4fd0ff66"); g.fillStyle = c; cercle(cx, cy, R * 1.02); g.fill(); }
       saut -= dt; if (saut <= 0 || cible === null) { cible = Math.floor(Math.random() * PIECES.length); saut = .32; } }
     else cible = null;
     if (cible !== null) { const [x, y] = lieu(cible); eclair(cx, cy, x, y, PIECES[cible][2], t, .7); }
-    // Positions ouvertes : un éclair permanent, vert ou rouge
+    // un éclair sur chaque position ouverte, vert si elle gagne, rouge si elle perd
     PIECES.forEach(([s], i) => { const p = par[s]; if (!p) return; const [x, y] = lieu(i); eclair(cx, cy, x, y, p.profit >= 0 ? GAIN : PERTE, t); });
 
-    // Étapes du travail
+    // les étapes du travail
     const taille = Math.max(17, R * .1), actif = ETAPES.map((x, i) => [x, i]).filter(([x]) => x[2] === phase), courante = actif.length ? actif[Math.floor(t * 2.2) % actif.length][1] : -1;
     ETAPES.forEach(([nom, c, ph], i) => {
       const [x, y] = etape(i), vif = i === courante, p = vif ? 1.18 : 1;
@@ -90,7 +90,7 @@ export function creerRoue(toile, choisir) {
       g.save(); g.globalAlpha = agit && ph !== phase ? .45 : 1; if (vif) lueur(c, 22); g.fillStyle = "#0d1430"; cercle(x, y, taille * p); g.fill(); g.strokeStyle = c; g.lineWidth = vif ? 2.5 : 1.5; g.stroke(); g.shadowBlur = 0; icone(nom, x, y, taille * p * .5, c, t); if (vif) { g.font = '600 14px Instrument, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5; g.strokeStyle = '#0c1122'; g.strokeText(nom, x, y + taille * 1.18 + 13); g.fillStyle = '#fff'; g.fillText(nom, x, y + taille * 1.18 + 13); } g.restore();
     });
 
-    // Pièces 3D : elles tournent sur elles-mêmes, l'arc montre l'approche du signal
+    // les pièces tournent sur elles-mêmes, et leur arc se remplit quand le signal approche
     const rp = Math.max(13, R * .085);
     PIECES.forEach(([s, signe, c], i) => {
       const [x, y, a] = lieu(i), d = actifs[s], plan = s.length > 3, r = rp * (plan ? 1.12 : .82) * (choix === s || survol === s ? 1.2 : 1), tourne = fixe ? 1 : Math.cos(Math.sin(t * .9 + i * 1.7) * 1.05), l = Math.max(.16, Math.abs(tourne)), ep = r * .3 * Math.sqrt(1 - l * l) * Math.sign(fixe ? 1 : Math.sin(t * .9 + i * 1.7));
@@ -104,7 +104,7 @@ export function creerRoue(toile, choisir) {
       g.restore();
     });
 
-    // Le personnage
+    // le personnage
     const r0 = R * .29, bat = phase === "réflexion" ? 1 + Math.sin(t * 6) * .03 : 1; g.save(); lueur(M.couleur, 34); g.fillStyle = "#0a1024"; cercle(cx, cy, r0 * bat); g.fill(); g.strokeStyle = M.couleur; g.lineWidth = 4; g.stroke(); g.restore();
     g.strokeStyle = M.couleur + "66"; g.lineWidth = 2; for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(cx, cy, r0 + 9, t * (agit ? 2.4 : .5) + k * TAU / 3, t * (agit ? 2.4 : .5) + k * TAU / 3 + 1.2); g.stroke(); }
     let vise = null; if (cible !== null) vise = lieu(cible); else if (courante >= 0) vise = etape(courante); else if (choix) vise = lieu(PIECES.findIndex(p => p[0] === choix));
@@ -115,12 +115,12 @@ export function creerRoue(toile, choisir) {
     if (dort) { g.fillStyle = "#c9d3f2"; for (let k = 0; k < 3; k++) { const u = ((t * .35 + k / 3) % 1); g.globalAlpha = Math.sin(u * Math.PI); g.font = `600 ${11 + u * 12}px Instrument, sans-serif`; g.fillText("z", cx + r0 * (.45 + u * .5), cy - r0 * (.45 + u * .75)); } g.globalAlpha = 1; }
     if (phase === "réflexion") for (let k = 0; k < 3; k++) { g.fillStyle = "#fff"; g.globalAlpha = .3 + .7 * Math.max(0, Math.sin(t * 6 - k)); cercle(cx + (k - 1) * 11, cy + r0 * .78, 3.2); g.fill(); g.globalAlpha = 1; }
     if (fete || chute) { const c = fete ? GAIN : PERTE; g.save(); g.font = `600 ${Math.max(20, R * .13)}px Instrument, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; const w = g.measureText(titre).width + 40, y = cy - r0 - 34; g.fillStyle = "#0a1024ee"; lueur(c, 24); g.fillRect(cx - w / 2, y - 24, w, 48); g.strokeStyle = c; g.lineWidth = 2; g.strokeRect(cx - w / 2, y - 24, w, 48); g.shadowBlur = 0; g.fillStyle = c; g.fillText(titre, cx, y + 2); g.restore(); }
-    // Comètes et feux d'artifice
+    // les comètes et les feux d'artifice
     traits = traits.filter(p => (p.t += dt / p.d) < 1); g.save(); g.lineCap = "round"; for (const p of traits) { if (p.t < 0) continue; const q = u => [p.x + (p.X - p.x) * u * u + p.w * Math.sin(u * Math.PI), p.y + (p.Y - p.y) * u + p.w * Math.sin(u * Math.PI)], [x, y] = q(p.t), [X, Y] = q(Math.max(0, p.t - .16)); lueur(p.c, 12); g.strokeStyle = p.c; g.lineWidth = 3; g.beginPath(); g.moveTo(X, Y); g.lineTo(x, y); g.stroke(); } g.restore();
     etincelles = etincelles.filter(p => (p.t += dt) < 1.3); for (const p of etincelles) { if (p.t < 0) continue; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; g.globalAlpha = 1 - p.t / 1.3; g.fillStyle = p.c; g.fillRect(p.x, p.y, 3, 3); } g.globalAlpha = 1;
   }
   const sombre = c => { const n = parseInt(c.slice(1), 16); return `rgb(${[n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v * .5)).join()})`; };
-  function icone(nom, x, y, r, c, t) {   // petits pictogrammes dessinés à la main
+  function icone(nom, x, y, r, c, t) {   // les petits dessins faits à la main
     g.strokeStyle = g.fillStyle = c; g.lineWidth = 2; g.lineCap = g.lineJoin = "round"; const l = (...p) => { g.beginPath(); p.forEach(([a, b], i) => i ? g.lineTo(x + a * r, y + b * r) : g.moveTo(x + a * r, y + b * r)); g.stroke(); };
     if (nom === "Prix") [[-.7, .2], [0, -.5], [.7, -.9]].forEach(([a, h]) => { l([a, .9], [a, h]); g.fillRect(x + a * r - 2.5, y + (h + .3) * r, 5, (.5 - h) * r * .7); });
     else if (nom === "Tendance") { l([-.9, .7], [-.2, 0], [.2, .35], [.9, -.7]); l([.35, -.75], [.9, -.7], [.85, -.15]); }

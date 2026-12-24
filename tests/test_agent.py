@@ -1,4 +1,4 @@
-"""Agent IA : freins, compte simulé, MetaTrader simulé, lecture des réponses d'IA."""
+"""Teste l'agent IA : les freins, le compte simulé, un faux MetaTrader et la lecture des réponses."""
 import json
 import sys
 import time
@@ -22,7 +22,7 @@ BASE = {"EURUSD": 1.10, "GBPUSD": 1.30, "USDJPY": 150.0, "EURJPY": 165.0, "AUDUS
 
 
 class Marche:
-    """Faux Yahoo : prix réglables, bougies de 5 minutes et du jour fournies par le test."""
+    """Un faux Yahoo : c'est le test qui choisit les prix."""
     def __init__(self): self.prix, self.fines, self.jour = dict(BASE), {}, {}
     def __call__(self, s, intervalle, periode):
         now = pd.Timestamp.now(tz="UTC")
@@ -39,9 +39,9 @@ class Marche:
 
 
 N_JOURS = 260
-PLAT = 1 + .01 * np.sin((np.arange(N_JOURS) - N_JOURS + 1) / 5 + np.pi)   # finit au milieu, en baisse
-HAUSSE = np.linspace(.8, 1, N_JOURS)                       # finit sur son plus haut : entrée des Tortues
-REPLI = np.append(np.linspace(.8, 1.05, N_JOURS - 3), [1.03, 1.01, 1.0])   # repli brutal au-dessus de la moyenne 200 : entrée RSI-2
+PLAT = 1 + .01 * np.sin((np.arange(N_JOURS) - N_JOURS + 1) / 5 + np.pi)   # ferme au milieu, en baisse
+HAUSSE = np.linspace(.8, 1, N_JOURS)                       # ferme tout en haut : entrée des Tortues
+REPLI = np.append(np.linspace(.8, 1.05, N_JOURS - 3), [1.03, 1.01, 1.0])   # grosse baisse au-dessus de la moyenne 200 : entrée RSI-2
 
 
 def jours(c):
@@ -90,7 +90,7 @@ def test_risque_plafonne_et_stop(monde):
     a, b, m = monde(achat("XAUUSD", r=50))
     a.cycle()
     p, = b.positions()
-    assert p.risque == pytest.approx(10, rel=.03) and p.objectif == 0            # 1 % de 1000 $ malgré les 50 % demandés
+    assert p.risque == pytest.approx(10, rel=.03) and p.objectif == 0            # 1 % de 1000 $, même si l'IA en demande 50 %
     m.fines["XAUUSD"] = [(p.stop * 1.01, p.stop * 1.5, p.stop * .99, p.stop)]     # sans objectif, une forte hausse ne ferme rien
     b.actualiser()
     assert b.clos()[0]["raison"] == "stop" and b.capital() == pytest.approx(990, abs=.5)
@@ -152,7 +152,7 @@ def test_perte_du_jour_et_arret_urgence(monde):
     b.etat["solde"] = 960
     assert "perte maximale du jour" in a.cycle() and not b.positions()
     b.etat["solde"] = 870; ia = a.cerveau = IA(achat("XAUUSD"))
-    assert a.cycle() == "arrêté" and ia.vu == ""                 # l'IA n'est même plus consultée
+    assert a.cycle() == "arrêté" and ia.vu == ""                 # on ne demande même plus à l'IA
     b.etat["solde"] = 5000
     assert a.cycle() == "arrêté"
 
@@ -167,7 +167,7 @@ def test_epreuve_ne_voit_pas_l_avenir():
     a = rejouer(j); coupe = j["XAUUSD"].index[-20]
     b = rejouer({"XAUUSD": j["XAUUSD"][:-20]})
     assert a["courbe"][a["courbe"].index < coupe.normalize()].equals(b["courbe"]) and a["final"] > 1000
-    j["XAUUSD"].iloc[-1, :4] = 50.                               # effondrement : sorti au prix d'ouverture, pas au stop
+    j["XAUUSD"].iloc[-1, :4] = 50.                               # tout s'effondre : on sort au prix d'ouverture, pas au stop
     x = rejouer(j); assert x["liste"][0]["R"] < 0 and x["trades"] == 1
 
 
@@ -216,7 +216,7 @@ def test_reglages(tmp_path):
 
 
 class FauxMT5:
-    """Les fonctions MT5 utilisées par l'agent."""
+    """Les fonctions de MT5 que l'agent utilise."""
     TIMEFRAME_M15 = TIMEFRAME_M30 = TIMEFRAME_H1 = TIMEFRAME_H4 = 1
     TIMEFRAME_D1 = 1440
     ACCOUNT_TRADE_MODE_DEMO, SYMBOL_TRADE_MODE_FULL, POSITION_TYPE_BUY, DEAL_TYPE_BUY, DEAL_ENTRY_OUT = 0, 4, 0, 0, 1
@@ -237,7 +237,7 @@ class FauxMT5:
     def copy_rates_from_pos(self, s, tf, d, n):
         m = Marche(); m.jour = {"XAUUSD": HAUSSE}
         df = m(s if s in BASE else "USDJPY", "1d" if tf == 1440 else "60m", "")[0]
-        df = pd.concat([df, df.iloc[-1:]])                      # MT5 donne aussi la bougie en cours
+        df = pd.concat([df, df.iloc[-1:]])                      # MT5 donne aussi la bougie pas finie
         return pd.DataFrame({"time": [int(t.timestamp()) + 3 * 3600 for t in df.index], **{k: df[k].values for k in ("open", "high", "low", "close")}, "tick_volume": 1}).to_records(index=False)
     def positions_get(self, symbol): return [p for p in self.pos if p.symbol == symbol]
     def order_calc_margin(self, k, s, v, p): return v * 1000
@@ -258,11 +258,11 @@ def test_mt5_refuse_un_compte_reel():
 
 def test_mt5_parcours_complet(tmp_path):
     mt = FauxMT5()
-    mt.pos.append(N(ticket=1, magic=0, type=0, volume=1, price_open=1.3, sl=0, tp=0, time=0, profit=0, symbol="GBPUSD"))  # trade manuel
+    mt.pos.append(N(ticket=1, magic=0, type=0, volume=1, price_open=1.3, sl=0, tp=0, time=0, profit=0, symbol="GBPUSD"))  # un trade fait à la main
     b = MetaTrader(MT5Config(symbol="EURUSD"), mt5_module=mt)
     a = Agent(Reglages(mode="mt5"), b, IA(achat("XAUUSD")), tmp_path)
     b.connecter()
-    assert set(b.symboles()) == set(BASE) - {"EURJPY"} | {"GBPJPY.r"}   # paires masquées ajoutées, marché fermé exclu
+    assert set(b.symboles()) == set(BASE) - {"EURJPY"} | {"GBPJPY.r"}   # on a ajouté les paires cachées et enlevé le marché fermé
     assert "capital trop petit" in a.cycle() and not mt.ordres   # le lot minimum dépasserait 1 % de risque
     mt.capital = 5e7
     a.cycle()

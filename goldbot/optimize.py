@@ -1,15 +1,12 @@
-"""Optimisation honnête : walk-forward + choix ROBUSTE des paramètres + Monte Carlo.
-
-Pourquoi : n'importe quelle stratégie peut paraître géniale si on choisit ses
-réglages après coup sur les mêmes données (« sur-optimisation »). Le walk-forward
-simule ce qui se passera vraiment :
-  1. on choisit les paramètres sur une fenêtre passée (in-sample),
-  2. on les applique tels quels sur la fenêtre suivante, jamais vue (out-of-sample),
-  3. on avance et on recommence.
-Seuls les résultats out-of-sample, mis bout à bout, comptent.
-
-Choix robuste : au lieu du meilleur jeu de paramètres (souvent un coup de chance),
-on prend celui dont les VOISINS (paramètres proches) sont aussi bons : une zone stable.
+"""Ce code permet de choisir les réglages sans se mentir.
+N'importe quelle stratégie paraît géniale si on choisit ses réglages après coup sur les mêmes prix.
+Du coup j'ai utilisé le walk-forward, qui fait comme dans la vraie vie :
+1. on choisit les réglages sur une période passée (in-sample),
+2. on les essaie tels quels sur la période d'après, jamais vue (out-of-sample),
+3. on avance et on recommence.
+On compte seulement les résultats out-of-sample, mis bout à bout.
+Et au lieu du meilleur réglage (souvent un coup de chance),
+on prend celui dont les VOISINS sont aussi bons : une zone stable.
 """
 
 from __future__ import annotations
@@ -31,7 +28,7 @@ def grid(space: dict[str, list]) -> list[dict]:
 
 
 def score(res: Result, min_trades: int = 8) -> float:
-    """Objectif : rendement ajusté du risque, pénalisé si trop peu de trades (résultat non significatif)."""
+    """La note : le gain comparé au risque, baissée s'il y a trop peu de trades pour être sûr."""
     s = summary(res)
     if s["trades"] < min_trades:
         return -9.0
@@ -40,7 +37,7 @@ def score(res: Result, min_trades: int = 8) -> float:
 
 
 def robust_pick(table: pd.DataFrame, space: dict[str, list]) -> dict:
-    """Paramètres dont le voisinage (±1 cran sur chaque axe) a le meilleur score MÉDIAN."""
+    """Le réglage dont les voisins (±1 cran) ont la meilleure note du MILIEU."""
     keys = list(space)
     idx = {k: {v: i for i, v in enumerate(space[k])} for k in keys}
     best, best_val = None, -np.inf
@@ -52,7 +49,7 @@ def robust_pick(table: pd.DataFrame, space: dict[str, list]) -> dict:
             neigh = neigh[neigh[k].isin(allowed)]
         val = float(neigh["score"].median())
         if val > best_val:
-            # on renvoie les valeurs d'origine (pandas convertit les entiers en décimaux)
+            # on rend les valeurs d'origine, parce que pandas change les entiers en décimaux
             best_val, best = val, {k: next(v for v in space[k] if v == row[k]) for k in keys}
     return best
 
@@ -83,12 +80,12 @@ def walk_forward(df: pd.DataFrame, make: type[Strategy], space: dict[str, list],
             rows.append({**params, "score": score(res)})
         table = pd.DataFrame(rows)
         chosen = robust_pick(table, space)
-        # on teste sur [t0, t1) en gardant un historique de chauffe pour les indicateurs
+        # on teste sur [t0, t1) mais on garde des bougies avant, pour que les indicateurs aient le temps de démarrer
         hist_start = df.index[max(0, df.index.searchsorted(t0) - warmup_bars)]
         chunk = df[(df.index >= hist_start) & (df.index < t1)]
         strat = make(params={**fixed, **chosen})
         sig = strat.signals(chunk)
-        sig.loc[sig.index < t0, "signal"] = 0     # pas d'entrée pendant la chauffe
+        sig.loc[sig.index < t0, "signal"] = 0     # pas d'entrée pendant ce temps
         res = run(chunk, strat, capital, costs, risk, signals=sig)
         eq = res.equity[res.equity.index >= t0]
         tr = res.trades
@@ -108,8 +105,9 @@ def walk_forward(df: pd.DataFrame, make: type[Strategy], space: dict[str, list],
 
 def monte_carlo(trades: pd.DataFrame, risk_pct: float, n: int = 5000, horizon: int | None = None,
                 seed: int = 1) -> dict:
-    """Rejoue les trades (en R) dans un ordre aléatoire pour mesurer le PIRE probable :
-    drawdowns et probabilité de perdre beaucoup, avec un risque `risk_pct` par trade."""
+    """Mélange les trades (en R) au hasard pour voir le PIRE qui peut arriver :
+    les chutes et la chance de perdre beaucoup, en risquant `risk_pct` par trade.
+    """
     if trades is None or not len(trades):
         return {}
     rng = np.random.default_rng(seed)

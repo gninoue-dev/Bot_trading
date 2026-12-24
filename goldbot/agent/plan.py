@@ -1,9 +1,8 @@
-"""Le plan de trading, écrit d'avance. L'IA le suit : elle peut écarter un trade ou réduire sa taille, pas en inventer un.
-
-Deux stratégies publiques, gardées parce qu'elles ont gagné après frais avant 2020 PUIS de 2020 à aujourd'hui :
-- Tortues (achat) : acheter un plus haut de 55 jours, sortir sous le plus bas de 20 jours. Or, argent, cryptos.
-- RSI-2 de Larry Connors (achat) : acheter un repli brutal au-dessus de la moyenne 200 jours, sortir au rebond. Indices US.
-Les devises et le pétrole sont surveillés sans être tradés : aucune stratégie testée n'y a gagné (docs/AGENT_IA.md).
+"""Le plan de trading, écrit d'avance. L'IA peut refuser un trade ou réduire sa taille, mais pas en inventer un.
+Deux stratégies connues, gardées parce qu'elles ont gagné après frais avant 2020 PUIS de 2020 à aujourd'hui :
+- Tortues (achat) : on achète un plus haut de 55 jours, on sort sous le plus bas de 20 jours. Or, argent, cryptos.
+- RSI-2 de Larry Connors (achat) : on achète une grosse baisse au-dessus de la moyenne 200 jours, on sort au rebond. Indices US.
+On surveille les devises et le pétrole sans les trader : aucune stratégie testée n'y a gagné (docs/AGENT_IA.md).
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ def rsi2(c: pd.Series) -> pd.Series:
 
 
 def tableau(j: pd.DataFrame, nom: str) -> pd.DataFrame:
-    """Pour chaque jour clos : entrée, sortie, stop à poser, et part du chemin déjà faite vers une entrée (0 à 1)."""
+    """Pour chaque jour fermé : l'entrée, la sortie, le stop à poser, et si on est loin ou proche d'une entrée (0 à 1)."""
     c = j["close"]
     if nom == TORTUES:
         haut, bas, long = c.rolling(55).max(), j["low"].rolling(20).min(), c.rolling(55).min()
@@ -44,7 +43,7 @@ def tableau(j: pd.DataFrame, nom: str) -> pd.DataFrame:
 
 
 def lire(jours: dict[str, pd.DataFrame], ouvertes: list) -> dict:
-    """Ce que le plan demande aujourd'hui : entrées permises, sorties, stops à remonter, et état de chaque actif suivi."""
+    """Ce que le plan demande aujourd'hui : les entrées permises, les sorties, les stops à remonter et l'état de chaque actif."""
     entrees, sorties, stops, suivi = {}, {}, {}, {}
     prises = {p.symbole: p for p in ouvertes}
     for s, j in jours.items():
@@ -53,9 +52,9 @@ def lire(jours: dict[str, pd.DataFrame], ouvertes: list) -> dict:
             continue
         t = tableau(j, nom)
         x = t.iloc[-1]
-        # Distance du stop au moment d'une entrée : elle fixe le capital qu'il faut pour le lot minimum
+        # la distance du stop à l'entrée, c'est elle qui dit quel capital il faut pour le lot minimum
         c = j["close"]
-        part = float(((c - t["stop"]) / c)[t["entree"]].median())          # habituelle, mesurée sur les entrées passées
+        part = float(((c - t["stop"]) / c)[t["entree"]].median())          # la distance habituelle, mesurée sur les anciennes entrées
         entree = float(c.iloc[-55:].max()) if nom == TORTUES else float(c.iloc[-1])
         suivi[s] = {"strategie": nom, "pret": round(float(x["pret"]), 3) if x["pret"] == x["pret"] else 0., "distance": entree * part if part > 0 else max(0., entree - float(x["stop"]))}
         p = prises.get(s)

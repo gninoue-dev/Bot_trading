@@ -1,10 +1,9 @@
-"""Interface commune des stratégies.
-
-Une stratégie reçoit les bougies et renvoie, pour chaque bougie close, une intention :
-- `signal` : +1 achat, -1 vente, 0 rien (exécuté à l'ouverture de la bougie suivante)
-- `sl` : distance du stop en dollars (obligatoire : AUCUN trade sans stop)
-- `tp` : distance de l'objectif en dollars (NaN = pas d'objectif fixe)
-Et des règles de gestion de position communes (breakeven, trailing, sortie au temps).
+"""Ce que toutes les stratégies doivent rendre.
+On leur donne les bougies, et pour chaque bougie fermée elles disent :
+- `signal` : +1 achat, -1 vente, 0 rien (on entre à l'ouverture suivante)
+- `sl` : la distance du stop en dollars (obligatoire : AUCUN trade sans stop)
+- `tp` : la distance de l'objectif en dollars (NaN = pas d'objectif)
+Elles donnent aussi les règles pour gérer la position (stop à l'entrée, stop qui suit, sortie après un temps).
 Le MÊME code sert au backtest, au papier et au réel.
 """
 
@@ -18,12 +17,12 @@ import pandas as pd
 
 @dataclass
 class Management:
-    breakeven_r: float = 0.0       # >0 : stop remonté au prix d'entrée (+frais) quand le gain atteint X R
-    trail_atr: float = 0.0         # >0 : stop suiveur à X ATR du plus haut/bas atteint
-    trail_after_r: float = 0.0     # le stop suiveur ne s'active qu'au-delà de X R
-    max_bars: int = 0              # >0 : sortie après X bougies
-    exit_hour_utc: int = -1        # >=0 : clôture forcée à cette heure (stratégies intraday)
-    exit_on_opposite: bool = True  # un signal inverse clôture la position
+    breakeven_r: float = 0.0       # >0 : le stop remonte au prix d'entrée (+frais) quand le gain atteint X R
+    trail_atr: float = 0.0         # >0 : le stop suit à X ATR du meilleur prix
+    trail_after_r: float = 0.0     # le stop ne commence à suivre qu'après X R
+    max_bars: int = 0              # >0 : on sort après X bougies
+    exit_hour_utc: int = -1        # >=0 : on ferme à cette heure (stratégies de la journée)
+    exit_on_opposite: bool = True  # un signal dans l'autre sens ferme la position
 
 
 @dataclass
